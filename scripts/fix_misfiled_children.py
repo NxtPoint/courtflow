@@ -221,6 +221,10 @@ def main():
         from marketing_crm.tracking import emit
         for e in to_email:
             emit("invoice_issued", dict(e, currency="ZAR"))
+        # emit() sends on daemon threads: without this wait the script exits and kills every send
+        # (exactly what happened on the first --email run, 2026-12-10).
+        from scripts.send_invoice_emails import wait_for_emits
+        wait_for_emits()
         print("\n   emailed %d invoice(s)." % len(to_email))
     print("\n" + "=" * 78)
     print("SAVED.\n" if args.commit else "DRY RUN - everything above was rolled back. Re-run with --commit.\n")
