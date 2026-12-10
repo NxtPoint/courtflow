@@ -96,7 +96,29 @@ def foreign_player(session, club_id, parties, *, owner_uid):
     return None
 
 
-def add_child_for(session, *, club_id, guardian_user_id, first_name, surname=None):
+def _same_name_elsewhere(session, club_id, guardian_user_id, first, surname):
+    """Someone with this first name + surname already at the club on ANOTHER account: a member with
+    their own account, or another parent's child. Returns a short description, or None."""
+    if not surname:
+        return None
+    row = session.execute(text(
+        "SELECT NULLIF(TRIM(CONCAT_WS(' ', g.first_name, g.surname)), '') AS parent, u.email "
+        "FROM iam.user u "
+        "LEFT JOIN iam.dependent d ON d.dependent_user_id = u.id AND d.is_active = true "
+        "LEFT JOIN iam.user g ON g.id = d.guardian_user_id "
+        "WHERE lower(TRIM(COALESCE(u.first_name,''))) = lower(:f) "
+        "  AND lower(TRIM(COALESCE(u.surname,''))) = lower(:s) "
+        "  AND (d.guardian_user_id IS NULL OR d.guardian_user_id <> :g) "
+        "  AND ((d.club_id = :c) OR (d.id IS NULL AND EXISTS ("
+        "        SELECT 1 FROM iam.membership m WHERE m.user_id = u.id AND m.club_id = :c))) "
+        "LIMIT 1"),
+        {"f": first, "s": surname, "g": str(guardian_user_id), "c": str(club_id)}).mappings().first()
+    if not row:
+        return None
+    return ("on %s's account" % row["parent"]) if row["parent"] else "with their own account"
+
+
+def add_child_for(session, *, club_id, guardian_user_id, first_name, surname=None, force=False):
     """STAFF add a child to a CLIENT's account. Most of a coach's clients never open the app — he books
     for them — so a child who was not already on the parent's account could not be booked at all: only
     the parent could add one, from an app they do not use.
@@ -124,6 +146,17 @@ def add_child_for(session, *, club_id, guardian_user_id, first_name, surname=Non
              "  AND lower(first_name) = lower(:f) "
              "  AND lower(COALESCE(surname, '')) = lower(COALESCE(CAST(:sn AS text), '')) LIMIT 1"),
         {"c": str(club_id), "g": str(guardian_user_id), "f": first, "sn": sn}).mappings().first()
+    # NOT ANOTHER FAMILY'S CHILD (2026-12-10). On a class, this button was the only way to add a
+    # player, so a coach booking a squad on one parent's account created the other families' kids as
+    # THAT parent's children, and every seat billed to that parent. A copy of a child the club already
+    # has is refused; the booking screen offers "+ Add a member" for them instead. `force` is for a
+    # genuinely different child who happens to share the name.
+    if not existing and not force:
+        where = _same_name_elsewhere(session, club_id, guardian_user_id, first, sn)
+        if where:
+            return {"ok": False, "error": "ALREADY_AT_CLUB", "status": 409,
+                    "message": ("%s %s is already at the club %s. Add them with \"+ Add a member\" "
+                                "instead, so they are billed to their own family." % (first, sn, where))}
     row = existing or iam_repo.create_dependent(
         session, club_id=str(club_id), guardian_user_id=str(guardian_user_id),
         first_name=first, surname=sn)

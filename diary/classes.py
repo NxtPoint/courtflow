@@ -148,6 +148,12 @@ def enrol(session, *, club_id, class_session_id, user_id, settlement_mode="at_co
     `payer_user_id` (My Account / dependents): when a GUARDIAN enrols a CHILD, the enrolment's
     `user_id` is the child (activity → player) while the ORDER is billed to the guardian (spend →
     payer). Defaults to user_id so a normal self-enrolment bills the player themselves — no change."""
+    # With no payer given, a login-less CHILD bills their OWN guardian, never the child's account and
+    # never whoever is doing the booking. Staff putting another family's child into a squad
+    # (2026-12-10) pass the child alone; the paying family is resolved HERE so every caller obeys it.
+    if not payer_user_id:
+        from iam.repositories import guardian_user_id_for
+        payer_user_id = guardian_user_id_for(session, str(user_id))
     payer_user_id = payer_user_id or user_id
     cs = _session_row(session, club_id, class_session_id, lock=True)
     if not cs:

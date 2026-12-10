@@ -1091,7 +1091,16 @@
       try {
         var before = (ctx.dependents || []).map(function (d) { return d.dependent_user_id; });
         var kid = { first_name: first, surname: sn.value.trim() || null };
-        if (st.onBehalf) { await window.API.addDependentFor(st.onBehalf.user_id, kid); await loadClientKids(st.onBehalf); }
+        if (st.onBehalf) {
+          try { await window.API.addDependentFor(st.onBehalf.user_id, kid); }
+          catch (e) {
+            if (!(e && e.body && e.body.error === "ALREADY_AT_CLUB")) throw e;
+            var msg = UI.errMsg(e) + "\n\nOnly continue if this is a DIFFERENT child with the same name.";
+            if (!window.confirm(msg)) { go.disabled = false; return; }
+            await window.API.addDependentFor(st.onBehalf.user_id, Object.assign({ force: true }, kid));
+          }
+          await loadClientKids(st.onBehalf);
+        }
         else { await window.API.addDependent(kid); ctx.dependents = (await window.API.dependents()).dependents || []; }
         var added = ctx.dependents.filter(function (d) { return before.indexOf(d.dependent_user_id) < 0; })[0];
         if (added && who().length < playerCap()) st.who = who().concat([added.dependent_user_id]);
@@ -1152,6 +1161,11 @@
       excludeIds: picked.concat(who().filter(function (x) { return x !== "ME"; })),
       toast: "Added to the booking.",
       onSubmit: function (payload, label) {
+        // A class seat is enrolled by account, so a typed email cannot be used — pick from the list.
+        if (classSquad() && !(payload && payload.user_id)) {
+          UI.toast("Pick the player from the search results.", "warn");
+          return false;
+        }
         st.squad = st.squad || [];
         st.squad.push({ payload: payload, name: label || (payload && payload.email) || "Player" });
         renderConfirm();
@@ -1159,15 +1173,24 @@
       },
     };
   }
+  // A CLASS squad booked by STAFF takes players from other families too (2026-12-10). Without this
+  // step "+ Add a child" was the only way to add a player, so a coach booking a squad on one parent's
+  // account created the other families' kids as THAT parent's children — and every seat billed to
+  // that parent. Each player added here is enrolled on their OWN account and billed to their own
+  // family (diary.classes.enrol resolves a child's guardian).
+  function classSquad() { return st.type === "class" && !!st.onBehalf && !!st.onBehalf.user_id; }
   function squadSection() {
-    if (!isSemiPrivate()) return null;
+    if (!isSemiPrivate() && !classSquad()) return null;
     if (!st.squad) st.squad = [];
-    var room = (parseInt(st.selService.max_clients, 10) || 1) - who().length - st.squad.length;
+    var room = classSquad() ? 99
+      : (parseInt(st.selService.max_clients, 10) || 1) - who().length - st.squad.length;
     if (room < 1 && !st.squad.length) return null;
     var sec = el("div", { class: "cf-confirm-sec" });
-    sec.appendChild(el("h3", { text: "Sharing with another member?" }));
+    sec.appendChild(el("h3", { text: classSquad() ? "Players from other families" : "Sharing with another member?" }));
     sec.appendChild(el("p", { class: "cf-muted cf-tiny",
-      text: "Someone on a DIFFERENT account can share this lesson. They get their own bill, settled separately." }));
+      text: classSquad()
+        ? "Add members (or other parents' children) joining this class. Each is billed to their own family, never to " + (st.onBehalf.name || "this client") + "."
+        : "Someone on a DIFFERENT account can share this lesson. They get their own bill, settled separately." }));
     var list = el("div", { class: "cf-list" });
     st.squad.forEach(function (item, i) {
       list.appendChild(el("div", { class: "cf-item" }, [
@@ -1387,6 +1410,14 @@
           res = await window.API.enrol(st.selClass.id, enrolBody);
           var enrolOrderId = res.order_id || (res.enrolment && res.enrolment.order_id);
           if (enrolOrderId && payIds.indexOf(enrolOrderId) < 0) payIds.push(enrolOrderId);
+        }
+        // Players from OTHER families: each enrolled on their own account and owed by their own family
+        // (settled at the desk / on their invoice — one card cannot pay for two families).
+        if (classSquad()) {
+          var extras = (st.squad || []).map(function (x) { return x.payload && x.payload.user_id; }).filter(Boolean);
+          for (var xi = 0; xi < extras.length; xi++) {
+            await window.API.enrol(st.selClass.id, { settlement_mode: "at_court", audience: "member", user_id: extras[xi] });
+          }
         }
         // SAME paywall as court/lesson: an online seat is held until its charge lands — drive the
         // client to Yoco instead of silently confirming an unpaid seat. Several seats go through ONE

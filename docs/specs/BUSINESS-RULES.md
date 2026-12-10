@@ -83,6 +83,16 @@ a membership tier's lifecycle derives from its term plans' status.
   the parent must be a member of this club and an account holder; the child sits under them with no
   login and bills to them; and it is IDEMPOTENT on the name, so a second tap or a second coach cannot
   leave a family with duplicate children. `sc_a_coach_can_add_a_clients_child_and_book_them`.
+  **A CLASS SQUAD BILLS EACH CHILD TO THEIR OWN FAMILY (2026-12-10).** On a class, "+ Add a child" was
+  the only way to add a player, so a coach booking a squad on one parent's account created the OTHER
+  families' kids as that parent's children, and every seat billed to that parent (one invoice carried
+  eleven seats; 3 parents and R2,700 were affected). Now: staff booking a class get a **"Players from
+  other families"** step (the same member picker the squad lesson uses), each enrolled on their own
+  account and owed by their own family; `diary.classes.enrol` bills a child with no payer given to
+  **their own guardian**; and `add_child_for` refuses (`ALREADY_AT_CLUB`, 409) to copy a child or member
+  the club already has on another account, unless staff confirm it is a different child (`force`).
+  Repair tools: `scripts/audit_misfiled_children.py` + `fix_misfiled_children.py`.
+  `sc_a_class_squad_bills_each_child_to_their_own_family`.
   **THE ACCOUNT HOLDER IS NOT AUTOMATICALLY A PLAYER (2026-10-03).** The first head is whoever is named
   under **"Who's playing?"** — the account holder, or one of their children (a `player` party). That
   step existed for a parent booking for themselves but NOT for staff booking on a parent's behalf, so

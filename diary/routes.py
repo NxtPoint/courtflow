@@ -431,7 +431,8 @@ def staff_add_dependent(user_id):
     b = _body()
     with session_scope() as s:
         res = _add_child_for(s, club_id=p.club_id, guardian_user_id=user_id,
-                             first_name=b.get("first_name"), surname=b.get("surname"))
+                             first_name=b.get("first_name"), surname=b.get("surname"),
+                             force=bool(b.get("force")))
     if not res.get("ok"):
         return jsonify(error=res["error"], message=res.get("message")), res.get("status", 422)
     return jsonify(dependent=res["dependent"], existed=res["existed"]), (200 if res["existed"] else 201)

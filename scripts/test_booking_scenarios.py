@@ -2544,6 +2544,40 @@ def sc_a_coach_can_add_a_clients_child_and_book_them(s, fx):
     check("...billed to the PARENT", str(owner) == str(g), f"owner={owner}")
 
 
+def sc_a_class_squad_bills_each_child_to_their_own_family(s, fx):
+    """A coach booked a whole squad on ONE parent's account (2026-12-10). On a class the only way to
+    add a player was "+ Add a child", which files the child under the client being booked — so the
+    other families' kids became THAT parent's children and every seat billed to that parent (one
+    invoice carried eleven seats). Two guards: a child enrolled ON THEIR OWN is billed to their OWN
+    guardian, whoever books; and "+ Add a child" refuses to copy a child the club already has."""
+    print("\n# A class squad: another family's child bills their own family, and is never copied")
+    from diary.booking_request import add_child_for
+    booker, other = fx.members[0], fx.members[1]
+    kid = _mk_dependent(s, fx.club_id, other, "Levi")
+    s.execute(text("UPDATE iam.\"user\" SET surname = 'Squadkid' WHERE id = :k"), {"k": kid})
+    s.execute(text("UPDATE iam.dependent SET surname = 'Squadkid' WHERE dependent_user_id = :k"), {"k": kid})
+    sid = _class_at(s, fx, 16, capacity=8)
+    r = C.enrol(s, club_id=fx.club_id, class_session_id=sid, user_id=kid, settlement_mode="at_court",
+                role="coach", created_by_user_id=fx.coach_uid)
+    check("the coach seats the other family's child", r.get("ok") is not False and not r.get("error"), str(r))
+    o = _order_of_enrolment(s, fx, sid, kid)
+    owner = s.execute(text('SELECT user_id FROM billing."order" WHERE id = :o'), {"o": o["id"]}).scalar() if o else None
+    check("...billed to THEIR OWN parent, not the client the coach was booking for",
+          str(owner) == str(other), f"owner={owner}")
+    dup = add_child_for(s, club_id=fx.club_id, guardian_user_id=booker, first_name="levi", surname="SQUADKID")
+    check("'+ Add a child' refuses to file another family's child under this client",
+          dup.get("error") == "ALREADY_AT_CLUB" and "Add a member" in (dup.get("message") or ""), str(dup))
+    n = s.execute(text("SELECT count(*) FROM iam.dependent WHERE club_id = :c AND guardian_user_id = :g "
+                       "AND lower(surname) = 'squadkid'"), {"c": fx.club_id, "g": booker}).scalar()
+    check("...so no copy was made", n == 0, f"n={n}")
+    forced = add_child_for(s, club_id=fx.club_id, guardian_user_id=booker, first_name="Levi",
+                           surname="Squadkid", force=True)
+    check("a genuinely different child with the same name can still be added on purpose",
+          forced.get("ok") and forced.get("existed") is False, str(forced))
+    fresh = add_child_for(s, club_id=fx.club_id, guardian_user_id=booker, first_name="Brandnew", surname="Kidname")
+    check("a child nobody at the club has is added as before", fresh.get("ok"), str(fresh))
+
+
 def sc_one_checkout_pays_for_several_players_on_one_account(s, fx):
     """ONE process for booking several players from one account — a class or a semi-private — with ONE
     card payment. Each player keeps their OWN seat and order (so one child can still be cancelled or
@@ -6022,6 +6056,7 @@ SCENARIOS = [
     sc_semi_private_addable_guard,
     sc_staff_can_book_a_familys_semi_private_for_both_children,
     sc_a_coach_can_add_a_clients_child_and_book_them,
+    sc_a_class_squad_bills_each_child_to_their_own_family,
     sc_a_coach_can_manage_a_clients_class_seat,
     sc_one_checkout_pays_for_several_players_on_one_account,
     sc_a_coach_cannot_rewrite_a_lesson_once_it_is_over,
