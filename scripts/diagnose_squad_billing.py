@@ -1,6 +1,6 @@
 # scripts/diagnose_squad_billing.py — WHO PAID FOR EACH CHILD ON A SQUAD (semi-private) LESSON.
 #
-# WHY: 2026-12-10 Allon reported INV-000131 (1 Dec month-end) billing ONE parent for every child on
+# WHY: 2026-12-10 a coach reported a 1 Dec month-end invoice billing ONE parent for every child on
 # his Children's intermediate squad: 11 x R180 across 05/19/26 Nov. The engine bills per head and
 # sends each head to whoever PAYS (diary.bookings._bill_owner): the player if they have their own
 # account, else their GUARDIAN (iam.dependent). So a parent can only receive another family's
@@ -12,8 +12,8 @@
 # READ-ONLY. Every statement is a SELECT. Nothing to commit.
 #
 # RUN IT (docs/specs/DATA-ACCESS.md): Render -> courtflow-api -> Shell:
-#     python -m scripts.diagnose_squad_billing INV-000131
-#     python -m scripts.diagnose_squad_billing INV-000131 --names "Levi Fine" "James Bernic" "Casey Meyersfeld"
+#     python -m scripts.diagnose_squad_billing INV-000123
+#     python -m scripts.diagnose_squad_billing INV-000123 --names "First Surname" "First Surname"
 #
 # The CLUB is taken from the invoice, never guessed.
 
@@ -216,8 +216,8 @@ def _has_col(s, table, col):
 
 def main():
     ap = argparse.ArgumentParser(description="Who each squad seat on an invoice bills to, and why (read-only).")
-    ap.add_argument("invoice", help="invoice number, e.g. INV-000131")
-    ap.add_argument("--names", nargs="*", default=[], help='children to look up club-wide, e.g. "Levi Fine"')
+    ap.add_argument("invoice", help="invoice number, e.g. INV-000123")
+    ap.add_argument("--names", nargs="*", default=[], help='children to look up club-wide, e.g. "First Surname"')
     args = ap.parse_args()
 
     _load_env()

@@ -1,6 +1,6 @@
 # scripts/audit_misfiled_children.py — every child filed under the WRONG family, and the money on it.
 #
-# WHY (2026-12-10): Allon's squad invoice INV-000131 billed Simonne Bugai for four other families'
+# WHY (2026-12-10): a coach's squad invoice billed one parent for four other families'
 # children. Root cause is in the booking screen, not the coach: for a CLASS, "Who's playing?" lists
 # only the client's own children, and the ONLY way to add a player is "+ Add a child", which files
 # the child UNDER the client being booked. There is no "add another member" step for a class (the
