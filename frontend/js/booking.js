@@ -407,8 +407,8 @@
     // "any court" carries no resource to attribute, so the Court tab is hidden while back-dating.
     // A COACH back-captures CLASSES only (the coaches' contract: a lesson is never captured after it
     // started; a class he runs is — players turn up unbooked). Admin back-capture keeps both.
-    var opts = coachBackcapture() ? [["class", "Class"]]
-             : st.backdate ? [["lesson", "Lesson"], ["class", "Class"]]
+    // (2026-12-11: a coach may log his own past LESSON again — the owner's call.)
+    var opts = st.backdate ? [["lesson", "Lesson"], ["class", "Class"]]
                            : [["court", "Court"], ["lesson", "Lesson"], ["class", "Class"]];
     opts.forEach(function (s) {
       seg.appendChild(el("button", { type: "button", class: st.type === s[0] ? "on" : "", text: s[1],

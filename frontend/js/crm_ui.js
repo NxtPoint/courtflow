@@ -725,7 +725,34 @@
     return row;
   }
 
+  // THE charge fixes — one definition for every app that shows a lesson's charges (admin + coach).
+  // The same endpoints serve both: the server lets a coach act only on his own lesson / class / pack.
+  function chargeActions() {
+    function post(orderId, verb, body) {
+      return window.TFAuth.apiJSON("/api/admin/orders/" + encodeURIComponent(orderId) + "/" + verb, { method: "POST", body: body || {} });
+    }
+    return {
+      pay_from_pack: { done: "Paid from the pack — one session used.",
+        confirm: "Take this lesson off the client's pack? One session comes off the pack and the charge is cleared.",
+        run: function (c) { return post(c.order_id, "pay-from-pack"); } },
+      discount: { done: "Discounted.", run: function (c) {
+        var v = window.prompt("New amount for this charge (e.g. 250.00):", ((c.amount_minor || 0) / 100).toFixed(2));
+        if (v === null) return false;
+        var f = parseFloat(v);
+        if (isNaN(f) || f < 0) { UI.toast("Enter a valid amount.", "warn"); return false; }
+        var why = window.prompt("Reason (kept on the record):", "") ;
+        if (why === null) return false;
+        return post(c.order_id, "discount", { new_amount_minor: Math.round(f * 100), reason: why.trim() || "Coach adjustment" });
+      } },
+      void: { done: "Charge removed.", confirm: "Remove this charge? It was raised in error and drops off the client's account and invoice.",
+        run: function (c) { return post(c.order_id, "void", { write_off: false }); } },
+      write_off: { done: "Written off.", confirm: "Write off this charge? The client owes nothing and no money is collected.",
+        run: function (c) { return post(c.order_id, "void", { write_off: true }); } },
+    };
+  }
+
   window.CRMUI = {
+    chargeActions: chargeActions,
     money: money,
     invoiceRow: invoiceRow,
     rescheduleModal: rescheduleModal,

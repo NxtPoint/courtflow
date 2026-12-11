@@ -532,6 +532,12 @@ COALESCE(
 )"""
 
 
+# An order on no live invoice (a voided invoice does not count — its debts are billable again).
+_NOT_INVOICED_SQL = ("NOT EXISTS (SELECT 1 FROM billing.invoice_line nil "
+                     "JOIN billing.invoice ni ON ni.id = nil.invoice_id "
+                     "WHERE nil.order_id = o.id AND ni.status <> 'void')")
+
+
 def open_order_ids(session, *, club_id, user_id, period_label=None) -> List[str]:
     """A client's currently OWED orders (status 'open', not part of a settlement wrapper), oldest
     first — the debts a statement/month-end invoice should cover.
@@ -543,9 +549,15 @@ def open_order_ids(session, *, club_id, user_id, period_label=None) -> List[str]
     "not balancing"), and an unpaid June debt rode onto the July invoice, so no month was ever closed
     and "what is still outstanding for July" had no answer. Omitting it preserves the old behaviour
     exactly — the intra-month "invoice the outstanding balance" action still wants everything."""
-    where = ("AND to_char(({d} AT TIME ZONE COALESCE((SELECT timezone FROM club.club WHERE id = :c),"
-             "'Africa/Johannesburg')), 'YYYY-MM') = :period").format(d=DELIVERED_AT_SQL) \
-        if period_label else ""
+    # LATE ADDITIONS (2026-12-11): a charge for an EARLIER month raised after that month was invoiced
+    # (a lesson logged after the fact, a squad-mate added late) sat on no invoice ever — its own
+    # month's document had gone out, and every later month-end skipped it as "not this month", so it
+    # surfaced only as display-only brought-forward and was never billed. It now joins the next
+    # month-end invoice as a line (and leaves brought-forward, which counts only invoiced debt).
+    ym = ("to_char(({d} AT TIME ZONE COALESCE((SELECT timezone FROM club.club WHERE id = :c),"
+          "'Africa/Johannesburg')), 'YYYY-MM')").format(d=DELIVERED_AT_SQL)
+    where = ("AND ({ym} = :period OR ({ym} < :period AND {late}))".format(ym=ym, late=_NOT_INVOICED_SQL)
+             if period_label else "")
     params = {"c": str(club_id), "u": str(user_id)}
     if period_label:
         params["period"] = period_label
@@ -621,7 +633,10 @@ def brought_forward_minor(session, *, club_id, user_id, period_label, owner=_ANY
              "AND o.amount_minor > 0 "
              f"AND to_char(({DELIVERED_AT_SQL} AT TIME ZONE "
              "     COALESCE((SELECT timezone FROM club.club WHERE id = :c),'Africa/Johannesburg')),"
-             "     'YYYY-MM') < :period"),
+             "     'YYYY-MM') < :period "
+             # only debt ALREADY on an earlier invoice — an un-invoiced late addition is billed as a
+             # line on this one (open_order_ids), never shown twice
+             f"AND NOT {_NOT_INVOICED_SQL}"),
         {"c": str(club_id), "u": str(user_id), "period": period_label},
     ).mappings().all()
     if owner is _ANY:

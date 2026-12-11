@@ -150,7 +150,7 @@ online] + emails a `/portal` pay link; a service line re-derives its price serve
 fee uses the body amount; `admin.repositories.create_invoice`) ·
 **`POST clients`** (walk-up client — **requires a name + valid email**, `_EMAIL_RE`-guarded; idempotent on email) ·
 **`GET members/<id>/statement`** · **`POST orders/<id>/void`** (`{write_off}` — void/write-off an owed order) ·
-**`POST orders/<order_id>/discount`** (`{discount_minor|new_amount_minor, reason}` — reprice ANY OPEN/awaiting
+**`POST orders/<order_id>/pay-from-pack`** (settle an UNPAID lesson/class charge from the client's matching pack — one session off, the charge R0 paid-by-pack in place; `billing.charge_edits`) · `void` / `discount` / `pay-from-pack` also accept the COACH whose lesson/class/pack the charge is (`_charge_editor`, 2026-12-11) · **`POST orders/<order_id>/discount`** (`{discount_minor|new_amount_minor, reason}` — reprice ANY OPEN/awaiting
 order [court/lesson/class/pack/membership]; multi-line orders split the discount pro-rata [remainder on the
 last line], `order_line.original_amount_minor` preserved as the audit, a linked `coach_arrears` line kept in
 LOCKSTEP via `commission.adjust_arrears`; a PAID order rejects `NOT_OPEN` — refund is the separate path; no
@@ -652,7 +652,7 @@ dashboard (`sync:false`).
   No DB, no env, ~1s. A JS file that doesn't parse is dead in the browser entirely.
 - Schema idempotency: `python -m db` **twice** → second run a no-op.
 - Integration: throwaway `postgres:16` + `python -m scripts.seed_nextpoint`; scenario harnesses
-  `python -m scripts.test_all` → **booking 850 / billing 812 / statement 67** (`test_booking_scenarios` /
+  `python -m scripts.test_all` → **booking 863 / billing 814 / statement 67** (`test_booking_scenarios` /
   `test_billing_scenarios` / **`test_statement_reconciliation`** — no double-count, pay-all-once, partial
   settle, void/write-off, arrears↔orders lockstep, plus coach/per-service two-tier pricing, class rate-card,
   on-behalf pack draw, cancel-fee/paid-resize & covered-reschedule guards, plus **`sc_wallet_adjust`** +

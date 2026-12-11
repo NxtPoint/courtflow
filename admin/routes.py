@@ -1846,11 +1846,30 @@ def reassign_coach(booking_id):
     return jsonify(res), 200
 
 
+def _charge_editor(order_id):
+    """The owner, or a COACH editing HIS OWN charge (his lesson, his class, a pack he sold).
+    2026-12-11: charge corrections were owner-only, so coaches messaged the owner to make every one.
+    Returns (principal, coach_user_id_or_None, error)."""
+    p, err = _coach_or_admin()
+    if err:
+        return None, None, err
+    if p.role in ("club_admin", "platform_admin"):
+        return p, None, None
+    from billing.charge_edits import coach_owns_order
+    with session_scope() as s:
+        mine = coach_owns_order(s, club_id=p.club_id, order_id=order_id, coach_user_id=p.user_id)
+    if not mine:
+        return None, None, (jsonify(error="FORBIDDEN",
+                                    message="Only the coach whose lesson, class or pack this is can change it."), 403)
+    return p, p.user_id, None
+
+
 @admin_bp.post("/orders/<order_id>/void")
 def void_order(order_id):
     """Clear an UNPAID order: void (a mistake) or write-off (body {write_off:true} — forgive the debt).
-    A paid order must be refunded, not voided. Drops the line off the member's statement + balance."""
-    p, err = _admin()
+    A paid order must be refunded, not voided. Drops the line off the member's statement + balance.
+    Owner, or the coach whose charge it is."""
+    p, _coach_uid, err = _charge_editor(order_id)
     if err:
         return err
     b = _body()
@@ -1870,8 +1889,8 @@ def discount_order_route(order_id):
     """Apply a discount to any OPEN order (court/lesson/class/pack/membership). Body:
     {discount_minor | new_amount_minor, reason}. Reprices the order line(s) preserving the pre-discount
     price in original_amount_minor, and keeps a linked coach_arrears line in LOCKSTEP. A paid order must
-    be refunded, not discounted (NOT_OPEN)."""
-    p, err = _admin()
+    be refunded, not discounted (NOT_OPEN). Owner, or the coach whose charge it is."""
+    p, _coach_uid, err = _charge_editor(order_id)
     if err:
         return err
     b = _body()
@@ -1891,6 +1910,27 @@ def discount_order_route(order_id):
         code = res.get("error", "ERROR")
         status = 404 if code == "ORDER_NOT_FOUND" else 400
         return jsonify(error=code, **{k: v for k, v in res.items() if k not in ("ok", "error")}), status
+    return jsonify(res), 200
+
+
+@admin_bp.post("/orders/<order_id>/pay-from-pack")
+def pay_order_from_pack_route(order_id):
+    """Settle an UNPAID lesson/class charge from the client's matching pack (one session off the
+    pack, the charge becomes R0 paid-by-pack). Owner, or the coach whose charge it is."""
+    p, coach_uid, err = _charge_editor(order_id)
+    if err:
+        return err
+    from billing.charge_edits import pay_order_from_pack
+    with session_scope() as s:
+        res = pay_order_from_pack(s, club_id=p.club_id, order_id=order_id,
+                                  coach_user_id=coach_uid, actor_user_id=p.user_id)
+    if not res.get("ok"):
+        code = res.get("error")
+        msg = {"NO_PACK": "This client has no pack with sessions left for this lesson.",
+               "NOT_OPEN": "Only an unpaid charge can be paid from a pack.",
+               "ALREADY_DRAWN": "This player's session has already come off a pack."}.get(code)
+        return jsonify(error=code, message=msg), (403 if code == "FORBIDDEN" else
+                                                  404 if code == "NOT_FOUND" else 409)
     return jsonify(res), 200
 
 

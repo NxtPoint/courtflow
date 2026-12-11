@@ -1520,6 +1520,7 @@
       scope: { id: id },
       fields: { showCoach: true, showNotes: true },
       data: { get: function (i) { return window.AdminAPI.bookingStory(i).then(function (r) { return r.booking; }); } },
+      chargeActions: window.CRMUI.chargeActions(),
       onNavigate: function (t) { if (t.kind === "person") go("#/person/" + t.id); },
       actions: {
         mark_completed: { done: "Marked completed.", run: function (b) { return window.API.setBookingStatus(b.id, { status: "completed" }); } },

@@ -784,13 +784,18 @@ def create_booking(session, *, club_id, booked_by_user_id, role, booking_type, r
     # exactly how an unbooked lesson became a booked one after the fact. Back-capture is now an
     # ADMIN-only correction; a lesson a coach forgot to enter is found by the court audit and put
     # right by the club, not quietly written in by the coach.
-    staff_backcapture = bool(allow_past and booked_for_user_id
-                             and role in ("club_admin", "platform_admin"))
+    #
+    # REOPENED 2026-12-11 (owner): a coach may log a past LESSON of his OWN for a client — coaches
+    # were messaging the owner to enter every forgotten lesson. It stays visible: the booking's
+    # created_at is after its start, which is what the court audit reads.
+    staff_backcapture = bool(allow_past and booked_for_user_id and (
+        role in ("club_admin", "platform_admin")
+        or (role == "coach" and booking_type == "lesson" and coach_user_id
+            and str(coach_user_id) == str(booked_by_user_id))))
     if starts < now and not staff_backcapture:
         if (role or "") == "coach":
             return _err("LESSON_ALREADY_STARTED", 422,
-                        message="A lesson can't be captured once it has started. Ask the club "
-                                "office to add it.")
+                        message="This lesson has already started. To add it, use Log past session.")
         return _err("IN_THE_PAST", 400, message="cannot book a past slot")
 
     # BACK-CAPTURE fallback: a PAST lesson has no availability slot to carry the coach's resource id
@@ -2585,11 +2590,25 @@ def coach_booking_story(session, *, club_id, coach_user_id, booking_id):
         "players": players,
         "charge": charge,
         "arrears": arrears,
+        "charges": _charges_guarded(session, club_id, b["id"], coach_user_id),
         "log": _event_log(session, club_id, scope="coach", user_id=coach_user_id,
                           order_id=b["order_id"], booking_id=b["id"]),
         "ics_url": "/api/diary/bookings/" + str(b["id"]) + "/calendar.ics",
         "can": can,
     }
+
+
+def _charges_guarded(session, club_id, booking_id, coach_user_id):
+    """Every player's charge on the lesson (billing.charge_edits.booking_charges), or [] — a read
+    that fails must not take the whole record down with it."""
+    try:
+        with session.begin_nested():
+            from billing.charge_edits import booking_charges
+            return booking_charges(session, club_id=club_id, booking_id=booking_id,
+                                   coach_user_id=coach_user_id)
+    except Exception:
+        log.warning("booking charges read failed for %s", booking_id, exc_info=True)
+        return []
 
 
 def admin_booking_story(session, *, club_id, booking_id):
@@ -2717,6 +2736,7 @@ def admin_booking_story(session, *, club_id, booking_id):
         "order_id": str(b["order_id"]) if b["order_id"] else None,
         "charge": charge,
         "arrears": arrears,
+        "charges": _charges_guarded(session, club_id, b["id"], None),
         "notes": b["notes"],
         "log": _event_log(session, club_id, scope="owner", user_id=None,
                           order_id=b["order_id"], booking_id=b["id"]),

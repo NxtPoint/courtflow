@@ -188,6 +188,8 @@ def render_pdf(doc: Dict[str, Any], *, pay_online_url: Optional[str] = None) -> 
                 note = "cancelled"
             elif ln.get("state") == "written_off":
                 note = "written off"
+            elif ln.get("state") == "paid" and not int(ln.get("amount_now_minor") or 0):
+                note = "paid from pack"
             else:
                 note = "reduced to " + _money(ln.get("amount_now_minor"), currency)
             desc += f' <font color="#888888">({note})</font>'

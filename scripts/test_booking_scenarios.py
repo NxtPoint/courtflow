@@ -2198,8 +2198,7 @@ def sc_unpriced_booking_refused(s, fx):
 
 
 def sc_backcapture_past_lesson(s, fx):
-    print("\n# Back-capture: an ADMIN logs a PAST lesson on-behalf → bills the client; a COACH may not "
-          "(the coaches' contract)")
+    print("\n# Back-capture: an ADMIN, or the COACH himself, logs a PAST lesson on-behalf → bills the client")
     m = fx.members[0]
     past = datetime.now(JHB) - timedelta(days=2)
     start = past.replace(hour=15, minute=0, second=0, microsecond=0)
@@ -2211,14 +2210,23 @@ def sc_backcapture_past_lesson(s, fx):
                                starts_at=utc_iso(start), ends_at=utc_iso(end), allow_past=True)
     check("member self-book cannot backdate (IN_THE_PAST)",
           blocked.get("error") == "IN_THE_PAST", str(blocked))
-    # THE COACHES' CONTRACT (2026-10-04): no lesson is captured once it has started. A COACH could
-    # log any past lesson for any date; that is now refused, and says why.
+    # 2026-10-04 the coaches' contract closed lesson back-capture to coaches; 2026-12-11 the owner
+    # reopened it for a coach's OWN lessons (coaches were messaging him to enter every forgotten one).
+    # Without allow_past a started lesson is still refused, and says what to do instead.
     refused = B.create_booking(s, club_id=fx.club_id, booked_by_user_id=fx.coach_uid, role="coach",
                                booking_type="lesson", resource_id=None, coach_user_id=fx.coach_uid,
                                starts_at=utc_iso(start), ends_at=utc_iso(end),
-                               settlement_mode="monthly_account", booked_for_user_id=m, allow_past=True)
-    check("a COACH cannot capture a lesson that has already started",
+                               settlement_mode="monthly_account", booked_for_user_id=m)
+    check("a COACH booking normally cannot land a lesson in the past",
           refused.get("error") == "LESSON_ALREADY_STARTED", str(refused))
+    own = B.create_booking(s, club_id=fx.club_id, booked_by_user_id=fx.coach_uid, role="coach",
+                           booking_type="lesson", resource_id=None, coach_user_id=fx.coach_uid,
+                           starts_at=utc_iso(start - timedelta(hours=3)), ends_at=utc_iso(end - timedelta(hours=3)),
+                           settlement_mode="monthly_account", booked_for_user_id=m, allow_past=True)
+    oo = (own.get("booking") or {}).get("order_id")
+    oowner = s.execute(text('SELECT user_id FROM billing."order" WHERE id=:o'), {"o": oo}).scalar() if oo else None
+    check("a COACH logs his OWN past lesson, billed to the client", own.get("ok") and str(oowner) == str(m),
+          str(own.get("error") or oowner))
     # An ADMIN still can (the correction path), resource_id OMITTED → the server resolves the coach's
     # diary resource from coach_user_id (a past lesson has no availability slot to carry it).
     r = B.create_booking(s, club_id=fx.club_id, booked_by_user_id=fx.coach_uid, role="club_admin",
@@ -2395,6 +2403,64 @@ def sc_a_squad_player_with_a_pack_draws_the_pack_not_a_charge(s, fx):
     check("...and the late-added player's hour back", _left(m2) == before2, f"left={_left(m2)}")
     st = _order(b.get("order_id"))["status"]
     check("the booker's owed charge is voided", st == "void", f"status={st}")
+
+
+def sc_a_coach_fixes_his_own_charges(s, fx):
+    """A COACH corrects his own clients' charges himself (owner's call, 2026-12-11 — he was messaging
+    the owner all day to do it). The lesson record lists EVERY player's charge, not just the first;
+    each unpaid one can be paid from the client's pack, discounted or removed — by the coach whose
+    lesson it is, never by another coach. Paying from a pack is the booking-time draw done late, so
+    cancelling the lesson still gives the session back."""
+    print("\n# A coach fixes his own charges: every player's charge listed; pay from pack / remove; "
+          "another coach is refused")
+    from billing import bundles as BN
+    from billing import charge_edits as CE
+    from billing.statement import void_order
+    m0, m1 = fx.members[0], fx.members[1]
+    s.execute(text("UPDATE billing.product SET max_clients = 3 WHERE club_id = :c AND kind = 'lesson'"),
+              {"c": fx.club_id})
+    r = B.create_booking(s, club_id=fx.club_id, booked_by_user_id=fx.coach_uid, role="coach",
+                         booked_for_user_id=m0, booking_type="lesson", resource_id=fx.coach_res,
+                         coach_user_id=fx.coach_uid, starts_at=utc_iso(at(fx, 15)), ends_at=utc_iso(at(fx, 16)),
+                         settlement_mode="at_court", extra_clients=[m1])
+    check("squad lesson booked, nobody holds a pack", r.get("ok"), str(r))
+    bid = (r.get("booking") or {}).get("id")
+    story = B.coach_booking_story(s, club_id=fx.club_id, coach_user_id=fx.coach_uid, booking_id=bid)
+    ch = story.get("charges") or []
+    check("the coach's lesson record lists BOTH players' charges", len(ch) == 2, str(ch))
+    check("...each unpaid one removable by him",
+          all(c["can"]["void"] for c in ch), str([c["can"] for c in ch]))
+    check("...and nothing to pay from a pack yet", not any(c["can"]["pay_from_pack"] for c in ch))
+    # The squad-mate buys a pack AFTER the lesson was booked (the Stone case in reverse).
+    plan = BN.create_plan(s, club_id=fx.club_id, service_kind="lesson", sessions_count=5,
+                          price_minor=150000, coach_user_id=fx.coach_uid, duration_minutes=60)
+    BN.create_bundle_order(s, club_id=fx.club_id, user_id=m1, bundle_plan_id=plan["id"],
+                           settlement_mode="at_court")
+    ch = B.coach_booking_story(s, club_id=fx.club_id, coach_user_id=fx.coach_uid, booking_id=bid)["charges"]
+    mate = next((c for c in ch if c["payer_name"] and c["can"]["pay_from_pack"]), None)
+    check("now the squad-mate's charge offers Pay from pack (and only theirs)",
+          mate is not None and sum(1 for c in ch if c["can"]["pay_from_pack"]) == 1, str(ch))
+    other = _mk_user(s, "notmycharge_coach@scratch.test", "Other")
+    no = CE.pay_order_from_pack(s, club_id=fx.club_id, order_id=mate["order_id"], coach_user_id=other)
+    check("ANOTHER coach cannot touch it", no.get("error") == "FORBIDDEN", str(no))
+    check("...the ownership test agrees",
+          CE.coach_owns_order(s, club_id=fx.club_id, order_id=mate["order_id"], coach_user_id=fx.coach_uid)
+          and not CE.coach_owns_order(s, club_id=fx.club_id, order_id=mate["order_id"], coach_user_id=other))
+    left = lambda: int(s.execute(text("SELECT minutes_remaining FROM billing.token_wallet "
+                                      "WHERE club_id = :c AND user_id = :u"), {"c": fx.club_id, "u": m1}).scalar())
+    res = CE.pay_order_from_pack(s, club_id=fx.club_id, order_id=mate["order_id"], coach_user_id=fx.coach_uid)
+    check("HE pays it from the pack: one hour off it", res.get("ok") and left() == 240, f"{res} left={left()}")
+    o = s.execute(text('SELECT status, settlement_mode, amount_minor FROM billing."order" WHERE id = :o'),
+                  {"o": mate["order_id"]}).mappings().first()
+    check("...and the charge is settled R0 by the pack, same order",
+          o["status"] == "paid" and o["settlement_mode"] == "token" and int(o["amount_minor"]) == 0, str(dict(o)))
+    again = CE.pay_order_from_pack(s, club_id=fx.club_id, order_id=mate["order_id"], coach_user_id=fx.coach_uid)
+    check("...and cannot be paid twice", again.get("error") == "NOT_OPEN", str(again))
+    first = next(c for c in ch if c["order_id"] != mate["order_id"])
+    v = void_order(s, club_id=fx.club_id, order_id=first["order_id"], reason="coach removed")
+    check("the other charge can be removed", v.get("ok"), str(v))
+    B.cancel_booking(s, club_id=fx.club_id, booking_id=bid, actor_user_id=fx.coach_uid, role="coach")
+    check("cancelling the lesson gives the pack its hour back", left() == 300, f"left={left()}")
 
 
 def sc_semi_private_add_later(s, fx):
@@ -2808,13 +2874,15 @@ def sc_a_coach_cannot_rewrite_a_lesson_once_it_is_over(s, fx):
     C.cancel_enrolment(s, club_id=fx.club_id, class_session_id=sid, user_id=m, role="club_admin")
     fix = C.enrol(s, club_id=fx.club_id, class_session_id=sid, user_id=m, role="club_admin")
     check("an ADMIN still can", fix.get("error") is None, str(fix))
-    # A LESSON stays closed to back-capture by a coach — the exception is classes only.
-    lz = B.create_booking(s, club_id=fx.club_id, booked_by_user_id=fx.coach_uid, role="coach",
+    # A LESSON: since 2026-12-11 (owner) a coach may log his OWN past lesson — but never one in
+    # another coach's diary.
+    lz = B.create_booking(s, club_id=fx.club_id, booked_by_user_id=other_coach, role="coach",
                           booking_type="lesson", resource_id=None, coach_user_id=fx.coach_uid,
                           starts_at=utc_iso(now - timedelta(days=2, hours=2)),
                           ends_at=utc_iso(now - timedelta(days=2, hours=1)),
                           settlement_mode="monthly_account", booked_for_user_id=m, allow_past=True)
-    check("a COACH still cannot back-capture a LESSON", not lz.get("ok") and bool(lz.get("error")), str(lz))
+    check("a COACH cannot back-capture a LESSON in another coach's diary",
+          not lz.get("ok") and lz.get("error") == "LESSON_ALREADY_STARTED", str(lz))
 
 
 def sc_a_coach_can_manage_a_clients_class_seat(s, fx):
@@ -6119,6 +6187,7 @@ SCENARIOS = [
     sc_semi_private_perhead,
     sc_semi_private_add_later,
     sc_a_squad_player_with_a_pack_draws_the_pack_not_a_charge,
+    sc_a_coach_fixes_his_own_charges,
     sc_semi_private_dependents,
     sc_semi_private_addable_guard,
     sc_staff_can_book_a_familys_semi_private_for_both_children,

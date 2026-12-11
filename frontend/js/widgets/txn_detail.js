@@ -7,6 +7,8 @@
 //   cfg.actions       -> capability map: { <canKey>: { run(b), label?, tone?, group?, confirm?,
 //                                          done?, back?, manual? } }  — a button per `can` flag that
 //                                          BOTH the payload allows AND the app wired a handler for.
+//   cfg.chargeActions -> fixes for each player's charge (b.charges): CRMUI.chargeActions() — the SAME
+//                        map in admin and coach; the server decides which charges are the coach's.
 //   cfg.fields        -> visibility: { showCoach?, showNotes? }
 //   cfg.onNavigate    -> fn({kind:"person", id}) — drill to a record; the app owns the route.
 //
@@ -169,6 +171,42 @@
           wrap.appendChild(el("div", { class: "cf-row", style: "gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px" },
             [el("span", { class: "cf-muted", style: "font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;width:100%", text: g })].concat(btns)));
         });
+      }
+
+      // Charges — EVERY player's charge on the lesson (a semi-private bills one per head; the summary
+      // above shows only the first). Each unpaid one carries its own fixes, wired by the app through
+      // cfg.chargeActions = { pay_from_pack | discount | void | write_off: { run(ch, b), label?, confirm?, done? } }.
+      var charges = b.charges || [], ca = cfg.chargeActions;
+      var CH_ORDER = [["pay_from_pack", "Pay from pack", "primary"], ["discount", "Discount", ""],
+                      ["void", "Remove", ""], ["write_off", "Write off", "danger"]];
+      var chargeHasAct = function (c) { return CH_ORDER.some(function (k) { return c.can && c.can[k[0]] && ca[k[0]]; }); };
+      if (ca && charges.length && (charges.length > 1 || charges.some(chargeHasAct))) {
+        var chBox = el("div", {});
+        charges.forEach(function (c, i) {
+          var what = c.settlement_mode === "token" ? "Paid by pack" : (c.status === "void" ? "Removed" : null);
+          var btns = [];
+          CH_ORDER.forEach(function (k) {
+            var a = ca[k[0]];
+            if (!a || !c.can || !c.can[k[0]]) return;
+            var cls = "cf-btn cf-btn-sm" + (k[2] ? " cf-btn-" + k[2] : "");
+            btns.push(el("button", { class: cls, text: a.label || k[1], onclick: function () {
+              if (a.confirm && !window.confirm(a.confirm)) return;
+              Promise.resolve(a.run(c, b)).then(function (r) {
+                if (r === false) return;
+                UI.toast(a.done || "Done.", "info"); load();
+              }, function (e) { UI.toast(UI.errMsg(e), "error"); });
+            } }));
+          });
+          chBox.appendChild(el("div", { style: "padding:8px 0;border-top:" + (i ? "1px solid var(--cf-line,#eee)" : "0") }, [
+            el("div", { class: "cf-row", style: "justify-content:space-between;align-items:center;gap:8px" }, [
+              el("div", {}, [el("div", { style: "font-weight:600", text: "Player " + (i + 1) + (c.payer_name ? " · billed to " + c.payer_name : "") }),
+                             el("div", { class: "cf-muted", style: "font-size:.82rem", text: what || "" })]),
+              el("div", { class: "cf-row", style: "gap:8px;align-items:center" }, [el("span", { style: "font-weight:700", text: money(c.amount_minor, cur) }), UI.statusChip(c.status)]),
+            ]),
+            btns.length ? el("div", { class: "cf-row", style: "gap:6px;flex-wrap:wrap;margin-top:6px" }, btns) : null,
+          ].filter(Boolean)));
+        });
+        wrap.appendChild(UI.card([el("h2", { style: "margin:0 0 4px;font-size:1.05rem", text: "Charges" }), chBox]));
       }
 
       // History — the chronological "what happened" log (summary → drill; collapse when long).

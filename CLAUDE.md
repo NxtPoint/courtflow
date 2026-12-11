@@ -84,14 +84,14 @@ no ruff/black/mypy/pytest config exists, by choice. Deps: `pip install -r requir
    construction cannot see it. `--strict` exits 1 for a pre-merge gate.
 5. `python -m scripts.test_all` — the JS parse gate (first, no DB) then three rollback-only
    scratch-DB harnesses. Current green baseline:
-   **booking 850 / billing 812 / statement 67**. Each uses its own scratch club and always rolls back.
+   **booking 863 / billing 814 / statement 67**. Each uses its own scratch club and always rolls back.
    **In the last 3 days of a month ~30 billing checks fail on correct code** (settlement and statement
    figures reading R0): the harness books 3 days ahead, so its sessions land in NEXT month while those
    checks read this one. Compare the failures against the untouched code before believing them.
    Run one lane's harness standalone while iterating (each needs `DATABASE_URL` = a local sandbox):
    `python -m scripts.test_booking_scenarios` (diary) · `python -m scripts.test_billing_scenarios` (billing) ·
    `python -m scripts.test_statement_reconciliation`.
-   **There is no per-test filter** — each harness runs its whole `SCENARIOS` list (107/105/12 `sc_*`
+   **There is no per-test filter** — each harness runs its whole `SCENARIOS` list (108/105/12 `sc_*`
    functions, each in its own SAVEPOINT). To iterate on ONE scenario, temporarily narrow that list;
    don't commit the narrowing. **When the numbers move, run `python -m scripts.audit_docs` and update
    EVERY doc it names** — the baseline is repeated in ~7 files and the gate fails unless they all
@@ -637,11 +637,16 @@ looks like a harmless simplification until you read what it cost.
 - THERE IS ONE LESSON FLOW (2026-07-29) — `sc_one_lesson_flow` · `sc_paying_is_the_acceptance`
 - THE COACH IS TOLD, ONCE, ABOUT EVERY LESSON
 - A PAID lesson cancelled BY THE CLUB refunds itself
-- **THE COACHES' CONTRACT (2026-10-04): a COACH cannot capture a lesson once it has STARTED, nor cancel or
-  move one once it has ENDED** (he may cancel while it is running — the owner's call). Back-capture
-  (`allow_past`) is ADMIN-only for LESSONS. **One exception (2026-10-31): a coach may back-capture a
-  seat in a CLASS HE RUNS after it started** (a class is a roll-call — players turn up unbooked);
-  someone else's class stays closed (`CLASS_ALREADY_STARTED`). Coach app: Schedule → "Log past class".
+- **THE COACHES' CONTRACT (2026-10-04): a COACH cannot cancel or move a lesson once it has ENDED**
+  (he may cancel while it is running — the owner's call). **Back-capture (`allow_past`) is open to the
+  coach for his OWN lessons again since 2026-12-11** (owner's call — coaches were messaging him to
+  enter every forgotten lesson; a late entry is visible as created_at after starts_at), and for a seat
+  in a CLASS HE RUNS (2026-10-31); another coach's lesson or class stays closed. Coach app: Schedule →
+  "Log past session". **A coach also fixes his own clients' charges** — every player's charge on a
+  lesson is listed, each payable from the client's pack / discountable / removable through the SAME
+  `/api/admin/orders/<id>/…` routes, gated to the coach whose charge it is (`billing/charge_edits.py`,
+  `sc_a_coach_fixes_his_own_charges`). A charge added after its month was invoiced joins the NEXT
+  month-end invoice as a line (`invoicing.open_order_ids`), never brought-forward only.
   Cancel/move is the same line for a class he runs. A forgotten lesson is found by the court audit —
   `sc_a_coach_cannot_rewrite_a_lesson_once_it_is_over` · `sc_backcapture_past_lesson`
 - accept / propose / decline are GONE (deleted 2026-07-29 once production's queue was empty)

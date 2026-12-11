@@ -4350,6 +4350,10 @@ def sc_an_invoice_covers_its_own_month(s, fx):
         return str(oid)
 
     last_month = owed("Lesson (last month)", prev.strftime("%Y-%m-15"), 40000)
+    # Last month was closed by its OWN month-end invoice (the real sequence) — so it is billed there
+    # and only CARRIED here. (An earlier charge on NO invoice is a late addition: see the end.)
+    INV2.issue_statement_invoice(s, club_id=fx.club_id, user_id=fx.member,
+                                 period_label=prev_m, scope_to_period=True)
     early = owed("Lesson (1st)", tz_now.strftime("%Y-%m-01"), 30000)
 
     ids = INV2.open_order_ids(s, club_id=fx.club_id, user_id=fx.member, period_label=this_m)
@@ -4385,6 +4389,16 @@ def sc_an_invoice_covers_its_own_month(s, fx):
     check("month_end_targets(prev) sees ONLY last month's debt",
           str(fx.member) in tg and tg[str(fx.member)]["owed"] == 40000,
           str(tg.get(str(fx.member))))
+
+    # LATE ADDITION (2026-12-11): a charge for last month raised AFTER last month was invoiced (a
+    # lesson logged after the fact) was on no invoice, ever — this month's skipped it as "not this
+    # month". It now joins the next month-end invoice as a line, and is not also carried forward.
+    forgot = owed("Lesson logged late", prev.strftime("%Y-%m-20"), 15000)
+    check("a late-added charge for an invoiced month is billed on the next month-end invoice",
+          forgot in INV2.open_order_ids(s, club_id=fx.club_id, user_id=fx.member, period_label=this_m))
+    check("...and is NOT also counted as brought forward",
+          INV2.brought_forward_minor(s, club_id=fx.club_id, user_id=fx.member,
+                                     period_label=this_m) == 40000)
 
 
 def sc_a_month_swept_early_can_still_be_closed(s, fx):
