@@ -181,9 +181,14 @@
                       ["void", "Remove", ""], ["write_off", "Write off", "danger"]];
       var chargeHasAct = function (c) { return CH_ORDER.some(function (k) { return c.can && c.can[k[0]] && ca[k[0]]; }); };
       if (ca && charges.length && (charges.length > 1 || charges.some(chargeHasAct))) {
-        var chBox = el("div", {});
+        var chBox = el("div", {}), nth = 0;
+        // Live charges first, numbered per player; a removed one is shown last and NOT counted as a
+        // player (it read as a third child on a two-child lesson).
+        charges = charges.filter(function (c) { return c.status !== "void"; })
+          .concat(charges.filter(function (c) { return c.status === "void"; }));
         charges.forEach(function (c, i) {
-          var what = c.settlement_mode === "token" ? "Paid by pack" : (c.status === "void" ? "Removed" : null);
+          var title = c.status === "void" ? "Removed charge" : "Player " + (++nth);
+          var what = c.settlement_mode === "token" ? "Paid by pack" : (c.status === "void" ? "No longer owed" : null);
           var btns = [];
           CH_ORDER.forEach(function (k) {
             var a = ca[k[0]];
@@ -199,7 +204,7 @@
           });
           chBox.appendChild(el("div", { style: "padding:8px 0;border-top:" + (i ? "1px solid var(--cf-line,#eee)" : "0") }, [
             el("div", { class: "cf-row", style: "justify-content:space-between;align-items:center;gap:8px" }, [
-              el("div", {}, [el("div", { style: "font-weight:600", text: "Player " + (i + 1) + (c.payer_name ? " · billed to " + c.payer_name : "") }),
+              el("div", {}, [el("div", { style: "font-weight:600", text: title + (c.payer_name ? " · billed to " + c.payer_name : "") }),
                              el("div", { class: "cf-muted", style: "font-size:.82rem", text: what || "" })]),
               el("div", { class: "cf-row", style: "gap:8px;align-items:center" }, [el("span", { style: "font-weight:700", text: money(c.amount_minor, cur) }), UI.statusChip(c.status)]),
             ]),
