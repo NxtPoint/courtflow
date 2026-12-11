@@ -179,7 +179,19 @@ def render_pdf(doc: Dict[str, Any], *, pay_online_url: Optional[str] = None) -> 
              Paragraph('<font color="white"><b>Qty</b></font>', base),
              Paragraph('<font color="white"><b>Amount</b></font>', base)]]
     for ln in (doc.get("lines") or []):
-        data.append([Paragraph(_esc(ln.get("description") or "—"), base),
+        # A charge cancelled, written off or reduced AFTER the invoice went out keeps its original
+        # amount (the document is frozen) but must SAY what happened to it, or the page reads as a
+        # bill for money nobody is asking for (2026-12-11: squad charges moved onto a pack).
+        desc = _esc(ln.get("description") or "—")
+        if int(ln.get("adjustment_minor") or 0) > 0:
+            if ln.get("state") == "void":
+                note = "cancelled"
+            elif ln.get("state") == "written_off":
+                note = "written off"
+            else:
+                note = "reduced to " + _money(ln.get("amount_now_minor"), currency)
+            desc += f' <font color="#888888">({note})</font>'
+        data.append([Paragraph(desc, base),
                      Paragraph(str(ln.get("qty") or 1), base),
                      Paragraph(_money(ln.get("amount_minor"), currency), ParagraphStyle(
                          "r", parent=base, alignment=2))])
@@ -214,6 +226,9 @@ def render_pdf(doc: Dict[str, Any], *, pay_online_url: Optional[str] = None) -> 
         tot_rows.append(["Subtotal", _money(net, currency)])
         tot_rows.append([f"VAT ({rate * 100:g}%)", _money(vat, currency)])
     tot_rows.append(["Total", _money(total, currency)])
+    adjusted = int(doc.get("adjustments_minor") or 0)
+    if adjusted > 0:
+        tot_rows.append(["Cancelled or reduced", "-" + _money(adjusted, currency)])
     if refunded > 0:
         tot_rows.append(["Refunded", "-" + _money(refunded, currency)])
     if doc.get("doc_type") == "invoice" or paid or outstanding:
