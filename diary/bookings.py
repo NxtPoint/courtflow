@@ -1118,6 +1118,7 @@ def create_booking(session, *, club_id, booked_by_user_id, role, booking_type, r
 
     # --- the concurrency-safe insert(s) inside one transaction ----------
     addon_lines = []
+    extra_party_ids = []
     try:
         with session.begin_nested():  # SAVEPOINT — lets us catch the overlap cleanly
             booking_id = _insert_booking(
@@ -1144,7 +1145,8 @@ def create_booking(session, *, club_id, booked_by_user_id, role, booking_type, r
             for p in parties:
                 _insert_party(session, booking_id=booking_id, club_id=club_id, party=p)
             for p in extra_parties:  # semi-private squad members (billed on their own orders below)
-                _insert_party(session, booking_id=booking_id, club_id=club_id, party=p)
+                extra_party_ids.append(
+                    _insert_party(session, booking_id=booking_id, club_id=club_id, party=p))
             # EQUIPMENT add-ons (court bookings only): lock each item, re-check availability by TIME,
             # insert booking_equipment rows, and collect their billing lines — all inside THIS savepoint,
             # so an unavailable item (or a race for the last unit) rolls the whole booking back cleanly.
@@ -1226,22 +1228,23 @@ def create_booking(session, *, club_id, booked_by_user_id, role, booking_type, r
     # owed extras, rather than leaving a card order nobody will ever be sent to pay.
     extra_order_ids = []
     checkout_order_ids = [str(order_id)] if order_id else []
-    for p in extra_parties:
+    for p, party_id in zip(extra_parties, extra_party_ids):
         # Bill whoever PAYS for this player: the player if a member, else their guardian (a login-less
         # dependent child bills to the adult) — so a parent's two kids raise two orders BOTH owned by them.
+        # Their own matching PACK is drawn first (_bill_squad_head) — never bypassed for an owed order.
         payer = _bill_owner(session, p["user_id"])
         same_card = bool(group_checkout and settlement_mode == "online"
                          and str(payer) == str(owner_user_id))
-        eo = _create_order_guarded(
-            session, club_id=club_id, user_id=payer, booking_id=booking_id,
-            booking_type=booking_type, settlement_mode=("online" if same_card else "at_court"),
-            parties=[p],
+        eo = _bill_squad_head(
+            session, club_id=club_id, booking_id=booking_id, party=p, party_id=party_id,
+            payer=payer, booking_type=booking_type,
+            owed_mode=("online" if same_card else "at_court"),
             resource_id=resource_id, starts_at=starts, ends_at=ends, audience=audience,
             duration_minutes=duration_minutes, coach_user_id=coach_uid, product_id=product_id,
         )
         if eo.get("order_id"):
             extra_order_ids.append(eo["order_id"])
-            if same_card:
+            if same_card and eo.get("amount_minor"):
                 checkout_order_ids.append(str(eo["order_id"]))
 
     # ---- THE SEAT RULE (community/) -------------------------------------------------------
@@ -1342,14 +1345,62 @@ def _insert_booking(session, *, club_id, booking_type, resource_id, coach_user_i
 
 
 def _insert_party(session, *, booking_id, club_id, party):
-    session.execute(
+    """Insert one booking_party row and return its id (a squad head's pack draw is keyed on it)."""
+    row = session.execute(
         text("INSERT INTO diary.booking_party "
              "(booking_id, club_id, user_id, party_role, guest_name, guest_email, price_id) "
-             "VALUES (:b, :c, :u, :pr, :gn, :ge, :pid)"),
+             "VALUES (:b, :c, :u, :pr, :gn, :ge, :pid) RETURNING id"),
         {"b": booking_id, "c": club_id, "u": party.get("user_id"),
          "pr": party.get("party_role", "player"), "gn": party.get("guest_name"),
          "ge": party.get("guest_email"), "pid": party.get("price_id")},
-    )
+    ).first()
+    return str(row[0]) if row else None
+
+
+def _bill_squad_head(session, *, club_id, booking_id, party, party_id, payer, booking_type,
+                     owed_mode, resource_id, starts_at, ends_at, audience, duration_minutes,
+                     coach_user_id, product_id):
+    """Raise ONE extra player's own order on a semi-private (squad) lesson — FROM THEIR PACK when
+    they hold a matching one, else owed at `owed_mode`.
+
+    A PAID PACK IS NEVER BYPASSED, and that rule used to stop at the first player: every other head
+    was hard-coded to an owed pay-at-court order, so a client holding a semi-private pack was charged
+    full price whenever the lesson happened to be booked under their squad-mate's name (or they were
+    added later). Found live 2026-12-11 — two pack holders billed for lessons their packs had paid for.
+
+    The draw is keyed on the head's OWN booking_party id, not the booking id: the ledger allows one
+    draw per (wallet, ref), so a booking-id key would refuse a second head drawing the same family's
+    pack (a parent's two children) and leave that head on an R0 order nobody paid. Cancel credits
+    each head's party id back (cancel_booking → _credit_squad_head_tokens)."""
+    wallet = None
+    for uid in dict.fromkeys([str(payer), str(party.get("user_id") or payer)]):
+        wallet = _match_token_wallet_guarded(
+            session, club_id=club_id, user_id=uid, booking_type=booking_type,
+            duration_minutes=duration_minutes,
+            coach_user_id=coach_user_id if booking_type == "lesson" else None,
+            product_id=product_id)
+        if wallet is not None:
+            break   # the order stays on the PAYER's account (spend rolls up to the adult)
+    use_pack = wallet is not None and party_id is not None
+    return _create_order_guarded(
+        session, club_id=club_id, user_id=payer, booking_id=booking_id,
+        booking_type=booking_type, settlement_mode=("token" if use_pack else owed_mode),
+        parties=[party], resource_id=resource_id, starts_at=starts_at, ends_at=ends_at,
+        audience=audience, duration_minutes=duration_minutes, coach_user_id=coach_user_id,
+        product_id=product_id, token_wallet=wallet if use_pack else None,
+        token_ref=party_id if use_pack else None)
+
+
+def _credit_squad_head_tokens(session, *, club_id, booking_id, reason):
+    """Give back every squad head's pack draw on a cancelled lesson (each keyed on its party id)."""
+    try:
+        ids = [str(r[0]) for r in session.execute(
+            text("SELECT id FROM diary.booking_party WHERE booking_id = :b AND club_id = :c"),
+            {"b": booking_id, "c": club_id}).all()]
+    except Exception:
+        return
+    for pid in ids:
+        _credit_token_guarded(session, club_id=club_id, booking_id=pid, reason=reason)
 
 
 def _attach_order(session, booking_id, order_id):
@@ -1734,6 +1785,9 @@ def cancel_booking(session, *, club_id, booking_id, actor_user_id, role, reason=
     if bk.get("order_id"):
         _credit_linked_tokens(session, club_id=club_id, order_id=bk["order_id"],
                               except_booking_id=booking_id, reason=reason or "cancellation")
+    # Squad heads who paid with their OWN pack drew it against their party id — give those back too.
+    _credit_squad_head_tokens(session, club_id=club_id, booking_id=booking_id,
+                              reason=reason or "cancellation")
 
     # A cancelled booking must NOT leave a phantom debt: void its owed order(s) (open/awaiting_payment)
     # so it drops off each client's statement AND off the coach's tab (void_order clears arrears too).
@@ -2203,15 +2257,15 @@ def add_lesson_partner(session, *, club_id, booking_id, new_user_id, actor_user_
                     message="this lesson is already at its client limit (raise Max clients on the service)")
     # Insert the partner (the PLAYER — a member or a login-less dependent child) + raise the owed order
     # to whoever PAYS (the player if a member, else their guardian), linked via order_line.booking_id.
-    _insert_party(session, booking_id=booking_id, club_id=club_id,
-                  party={"user_id": new_user_id, "party_role": "partner"})
+    party = {"user_id": new_user_id, "party_role": "partner"}
+    party_id = _insert_party(session, booking_id=booking_id, club_id=club_id, party=party)
     bill_user_id = _bill_owner(session, new_user_id)
     starts = _parse_dt(bk["starts_at"]); ends = _parse_dt(bk["ends_at"])
     dur = int((ends - starts).total_seconds() // 60)
-    eo = _create_order_guarded(
-        session, club_id=club_id, user_id=bill_user_id, booking_id=booking_id,
-        booking_type="lesson", settlement_mode="at_court",
-        parties=[{"user_id": new_user_id, "party_role": "partner"}],
+    # Their own matching pack first, exactly as when the squad is booked together.
+    eo = _bill_squad_head(
+        session, club_id=club_id, booking_id=booking_id, party=party, party_id=party_id,
+        payer=bill_user_id, booking_type="lesson", owed_mode="at_court",
         resource_id=bk["resource_id"], starts_at=starts, ends_at=ends, audience="member",
         duration_minutes=dur, coach_user_id=bk["coach_user_id"], product_id=product_id)
     booking = _booking_dict(session, booking_id)

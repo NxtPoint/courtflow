@@ -84,14 +84,14 @@ no ruff/black/mypy/pytest config exists, by choice. Deps: `pip install -r requir
    construction cannot see it. `--strict` exits 1 for a pre-merge gate.
 5. `python -m scripts.test_all` — the JS parse gate (first, no DB) then three rollback-only
    scratch-DB harnesses. Current green baseline:
-   **booking 839 / billing 812 / statement 67**. Each uses its own scratch club and always rolls back.
+   **booking 850 / billing 812 / statement 67**. Each uses its own scratch club and always rolls back.
    **In the last 3 days of a month ~30 billing checks fail on correct code** (settlement and statement
    figures reading R0): the harness books 3 days ahead, so its sessions land in NEXT month while those
    checks read this one. Compare the failures against the untouched code before believing them.
    Run one lane's harness standalone while iterating (each needs `DATABASE_URL` = a local sandbox):
    `python -m scripts.test_booking_scenarios` (diary) · `python -m scripts.test_billing_scenarios` (billing) ·
    `python -m scripts.test_statement_reconciliation`.
-   **There is no per-test filter** — each harness runs its whole `SCENARIOS` list (106/105/12 `sc_*`
+   **There is no per-test filter** — each harness runs its whole `SCENARIOS` list (107/105/12 `sc_*`
    functions, each in its own SAVEPOINT). To iterate on ONE scenario, temporarily narrow that list;
    don't commit the narrowing. **When the numbers move, run `python -m scripts.audit_docs` and update
    EVERY doc it names** — the baseline is repeated in ~7 files and the gate fails unless they all
@@ -303,7 +303,7 @@ atomic draw-down + idempotent credit-back). Memberships & packs are also purchas
 (at-court/monthly → owed order, activated immediately). **A paid pack is NEVER bypassed:** `create_booking`
 (and the squad/partner path) AUTO-DRAWS a matching active pack even when an OWED method (at_court/monthly_account)
 is chosen — so a pack-holder can't be double-charged by a wrong tap or a stale client (the front-end also
-defaults a pack-holder to "Covered by your pack"). Don't regress the draw to fire only on `settlement_mode='token'`.
+defaults a pack-holder to "Covered by your pack"). Don't regress the draw to fire only on `settlement_mode='token'`. **On a semi-private lesson that holds for EVERY player**, not just the one it was booked under — each squad-mate (and one added later) draws their OWN pack, keyed on their `booking_party` id so a family's pack can pay for two heads (`_bill_squad_head`; `sc_a_squad_player_with_a_pack_draws_the_pack_not_a_charge`).
 **One payment rule** (`billing.product.payment_modes`):
 >1 mode → choose · single non-online → immediate · online → Yoco. Frontend: `frontend/js/pay.js`.
 - **Every service purchase respects its OWN `payment_modes` — enforced SERVER-SIDE, per the EXACT service**

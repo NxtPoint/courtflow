@@ -2331,6 +2331,72 @@ def sc_semi_private_perhead(s, fx):
         check(f"client {idx}'s order voided by the cancel", st == "void", f"status={st}")
 
 
+def sc_a_squad_player_with_a_pack_draws_the_pack_not_a_charge(s, fx):
+    """A PAID PACK IS NEVER BYPASSED — for EVERY player on a semi-private lesson, not just the first.
+    Found live 2026-12-11: two clients holding semi-private packs were billed full price, because
+    every player after the one the lesson was booked under was hard-coded to an owed desk charge,
+    and so was a player added later. Each head now draws their OWN matching pack; cancel gives it back."""
+    print("\n# Semi-private: a squad-mate who holds a pack draws it (booked together AND added later); "
+          "cancel gives both packs back")
+    from billing import bundles as BN
+    m0, m1, m2 = fx.members[0], fx.members[1], fx.members[2]
+    s.execute(text("UPDATE billing.product SET max_clients = 3 WHERE club_id = :c AND kind = 'lesson'"),
+              {"c": fx.club_id})
+    plan = BN.create_plan(s, club_id=fx.club_id, service_kind="lesson", sessions_count=5,
+                          price_minor=150000, coach_user_id=fx.coach_uid, duration_minutes=60)
+    for who in (m1, m2):
+        BN.create_bundle_order(s, club_id=fx.club_id, user_id=who, bundle_plan_id=plan["id"],
+                               settlement_mode="at_court")
+
+    def _left(who):
+        return int(s.execute(text("SELECT COALESCE(SUM(minutes_remaining),0) FROM billing.token_wallet "
+                                  "WHERE club_id = :c AND user_id = :u AND status IN ('active','exhausted')"),
+                             {"c": fx.club_id, "u": who}).scalar() or 0)
+
+    def _order(oid):
+        return s.execute(text('SELECT o.user_id, o.status, o.settlement_mode, o.amount_minor '
+                              'FROM billing."order" o WHERE o.id = :o'), {"o": oid}).mappings().first()
+
+    before1, before2 = _left(m1), _left(m2)
+    check("both squad-mates hold a 5-session pack", before1 == 300 and before2 == 300,
+          f"{before1}/{before2}")
+    start, end = at(fx, 15), at(fx, 16)
+    # The coach books it under m0 (no pack) with m1 (pack holder) as the squad-mate, on account.
+    r = B.create_booking(s, club_id=fx.club_id, booked_by_user_id=fx.coach_uid, role="coach",
+                         booked_for_user_id=m0, booking_type="lesson", resource_id=fx.coach_res,
+                         coach_user_id=fx.coach_uid, starts_at=utc_iso(start), ends_at=utc_iso(end),
+                         settlement_mode="at_court", extra_clients=[m1])
+    check("squad lesson booked", r.get("ok"), str(r))
+    b = r.get("booking") or {}
+    extra = b.get("extra_order_ids") or []
+    prim = _order(b.get("order_id")) if b.get("order_id") else None
+    check("the booker without a pack still owes their own lesson",
+          prim is not None and int(prim["amount_minor"]) == 40000 and prim["status"] == "open",
+          str(dict(prim) if prim else None))
+    eo = _order(extra[0]) if extra else None
+    check("the squad-mate WITH a pack is NOT charged — their order is settled by the pack at R0",
+          eo is not None and eo["settlement_mode"] == "token" and int(eo["amount_minor"]) == 0
+          and str(eo["user_id"]) == str(m1), str(dict(eo) if eo else None))
+    check("...and one hour came off THEIR pack", _left(m1) == before1 - 60, f"left={_left(m1)}")
+    # A pack holder ADDED LATER draws their pack too (the coach's usual path — squads confirm late).
+    a = B.add_lesson_partner(s, club_id=fx.club_id, booking_id=b.get("id"), new_user_id=m2,
+                             actor_user_id=fx.coach_uid, role="coach")
+    check("pack holder added to the lesson later", a.get("ok"), str(a))
+    ao = _order(a.get("order_id")) if a.get("order_id") else None
+    check("the late-added pack holder is NOT charged either",
+          ao is not None and ao["settlement_mode"] == "token" and int(ao["amount_minor"]) == 0,
+          str(dict(ao) if ao else None))
+    check("...and one hour came off the late-added player's pack", _left(m2) == before2 - 60,
+          f"left={_left(m2)}")
+    # Cancel the lesson: every pack that paid for it gets its hour back.
+    B.cancel_booking(s, club_id=fx.club_id, booking_id=b.get("id"), actor_user_id=fx.coach_uid,
+                     role="coach")
+    check("cancelling gives the squad-mate's hour back", _left(m1) == before1, f"left={_left(m1)}")
+    check("...and the late-added player's hour back", _left(m2) == before2, f"left={_left(m2)}")
+    st = _order(b.get("order_id"))["status"]
+    check("the booker's owed charge is voided", st == "void", f"status={st}")
+
+
 def sc_semi_private_add_later(s, fx):
     """SEMI-PRIVATE add-a-player-LATER: a lesson booked solo can gain a second client after the fact
     (squad confirmations land late). The added client is billed their OWN order (per-head) + becomes
@@ -6052,6 +6118,7 @@ SCENARIOS = [
     sc_backcapture_past_lesson,
     sc_semi_private_perhead,
     sc_semi_private_add_later,
+    sc_a_squad_player_with_a_pack_draws_the_pack_not_a_charge,
     sc_semi_private_dependents,
     sc_semi_private_addable_guard,
     sc_staff_can_book_a_familys_semi_private_for_both_children,
