@@ -20,6 +20,7 @@
 # RUN IT (docs/specs/DATA-ACCESS.md): Render -> courtflow-api -> Shell:
 #     python -m scripts.fix_squad_pack_draws --names "First Surname"            # preview, rolls back
 #     python -m scripts.fix_squad_pack_draws --names "First Surname" --commit   # do it
+#     python -m scripts.fix_squad_pack_draws --all                              # everyone, preview
 #
 # Names are passed at run time so no customer data lives in the repo.
 
@@ -78,6 +79,22 @@ CANDIDATES_SQL = (
     "                AND o2.settlement_mode = 'token' AND o2.status <> 'void') "
     "ORDER BY b.starts_at")
 
+# --all: every payer holding at least one such charge, club-wide (same shape as CANDIDATES_SQL).
+ALL_PAYERS_SQL = (
+    "SELECT DISTINCT u.id, o.club_id, "
+    "       NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.surname)), '') AS name "
+    "FROM billing.\"order\" o "
+    "JOIN iam.user u ON u.id = o.user_id "
+    "JOIN billing.order_line ol ON ol.order_id = o.id "
+    "JOIN diary.booking b ON b.id = ol.booking_id "
+    "WHERE o.status = 'open' AND o.settlement_mode <> 'token' AND o.amount_minor > 0 "
+    "  AND b.booking_type = 'lesson' AND b.status <> 'cancelled' "
+    "  AND EXISTS (SELECT 1 FROM billing.order_line ol2 "
+    "              JOIN billing.\"order\" o2 ON o2.id = ol2.order_id "
+    "              WHERE ol2.booking_id = b.id AND o2.id <> o.id "
+    "                AND o2.settlement_mode = 'token' AND o2.status <> 'void') "
+    "ORDER BY name")
+
 # The squad-mate this charge is for: a partner seat on the booking with no pack draw of its own.
 PARTY_SQL = (
     "SELECT bp.id, bp.user_id, NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.surname)), '') AS name "
@@ -88,13 +105,14 @@ PARTY_SQL = (
     "ORDER BY bp.created_at LIMIT 1")
 
 
-def repair(s, name):
+def repair(s, name, people=None):
     from sqlalchemy import text
     from billing import bundles
     from billing.statement import void_order
     from diary.bookings import _create_order_guarded
 
-    people = s.execute(text(FIND_SQL), {"q": "%" + name.strip().lower() + "%"}).mappings().all()
+    if people is None:
+        people = s.execute(text(FIND_SQL), {"q": "%" + name.strip().lower() + "%"}).mappings().all()
     print("=" * 78)
     print("PAYER: %s  (%d match%s)" % (_a(name), len(people), "" if len(people) == 1 else "es"))
     fixed = 0
@@ -148,7 +166,8 @@ def repair(s, name):
 
 def main():
     ap = argparse.ArgumentParser(description="Pay unpaid squad-mate lesson charges from the family pack (dry-run default).")
-    ap.add_argument("--names", nargs="+", required=True, help="the PAYER (parent / account holder)")
+    ap.add_argument("--names", nargs="+", help="the PAYER (parent / account holder)")
+    ap.add_argument("--all", action="store_true", help="every payer in the club with such a charge")
     ap.add_argument("--commit", action="store_true", help="write the changes (default: preview + roll back)")
     a = ap.parse_args()
     _load_env()
@@ -162,8 +181,16 @@ def main():
     from db import session_scope
     print("\nSquad-mate charges -> pack      (%s)" % ("COMMIT" if a.commit else "DRY RUN - nothing is saved"))
     total = 0
+    if not a.names and not a.all:
+        ap.error("give --names or --all")
     with session_scope() as s:
-        for n in a.names:
+        if a.all:
+            from sqlalchemy import text
+            payers = s.execute(text(ALL_PAYERS_SQL)).mappings().all()
+            print("%d payer(s) with an unpaid squad-mate charge on a pack-paid lesson." % len(payers))
+            for p in payers:
+                total += repair(s, p["name"] or str(p["id"])[:8], people=[p])
+        for n in (a.names or []):
             total += repair(s, n)
         if not a.commit:
             s.rollback()
