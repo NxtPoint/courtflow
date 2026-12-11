@@ -59,7 +59,8 @@ FIND_SQL = (
 WALLETS_SQL = (
     "SELECT w.id, w.user_id, w.service_kind, w.status, w.product_id, w.coach_user_id, "
     "       w.minutes_total, w.minutes_remaining, w.base_minutes, w.expires_at, w.created_at, "
-    "       p.name AS product_name, bp.label AS plan_label "
+    "       p.name AS product_name, bp.label AS plan_label, bp.price_minor AS plan_price, "
+    "       bp.sessions_count AS plan_sessions "
     "FROM billing.token_wallet w "
     "LEFT JOIN billing.product p ON p.id = w.product_id "
     "LEFT JOIN billing.bundle_plan bp ON bp.id = w.bundle_plan_id "
@@ -92,6 +93,21 @@ LESSONS_SQL = (
     "ORDER BY b.id, o.id, b.starts_at")
 
 
+PLAYERS_SQL = (
+    "SELECT x.role, NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.surname)), '') AS name, "
+    "       NULLIF(TRIM(CONCAT_WS(' ', g.first_name, g.surname)), '') AS guardian "
+    "FROM (SELECT b.booked_by_user_id AS uid, 'booked for' AS role, 0 AS o FROM diary.booking b "
+    "      WHERE b.id = :b "
+    "      UNION ALL SELECT bp.user_id, bp.party_role, 1 FROM diary.booking_party bp "
+    "      WHERE bp.booking_id = :b AND bp.user_id IS NOT NULL) x "
+    "JOIN iam.user u ON u.id = x.uid "
+    "LEFT JOIN LATERAL (SELECT guardian_user_id FROM iam.dependent dd "
+    "                   WHERE dd.dependent_user_id = u.id AND dd.is_active = true "
+    "                   ORDER BY dd.created_at LIMIT 1) d ON true "
+    "LEFT JOIN iam.user g ON g.id = d.guardian_user_id "
+    "ORDER BY x.o")
+
+
 def _wallet_covers(w, lesson):
     """Mirrors billing.bundles.match_wallet's rules (bar balance/expiry timing)."""
     if w["service_kind"] != "lesson":
@@ -119,25 +135,36 @@ def report(s, name, days):
         if not ws:
             print("    (none)")
         for w in ws:
-            print("    %s  %-8s %-9s %s  left %s of %s min  expires %s  service=%s coach=%s" % (
+            print("    %s  %-8s %-9s %s (%s for %s)  left %s of %s min  expires %s  service=%s coach=%s" % (
                 str(w["id"])[:8], _a(w["service_kind"]), _a(w["status"]), _a(w["plan_label"]),
+                _r(w["plan_price"]), _a(w["plan_sessions"]),
                 w["minutes_remaining"], w["minutes_total"], _a(w["expires_at"]),
                 _a(w["product_name"] or "(any)"), str(w["coach_user_id"] or "any")[:8]))
         rows = s.execute(text(LESSONS_SQL), {"c": u["club_id"], "uids": uids, "days": days}).mappings().all()
         print("  LESSONS (last %d days) - the charge on THIS client's head:" % days)
         flagged = 0
-        for l in sorted(rows, key=lambda x: x["starts_at"]):
+        seen = set()
+        for l in sorted(rows, key=lambda x: (x["starts_at"], x["settlement_mode"] != "token")):
+            if l["booking_id"] not in seen:
+                seen.add(l["booking_id"])
+                ps = s.execute(text(PLAYERS_SQL), {"b": l["booking_id"]}).mappings().all()
+                print("    -- lesson %s  players: %s" % (str(l["booking_id"])[:8], "; ".join(
+                    "%s (%s%s)" % (_a(x["name"]), _a(x["role"]),
+                                   (", child of " + _a(x["guardian"])) if x["guardian"] else "")
+                    for x in ps)))
             covered_by = [w for w in ws if _wallet_covers(w, l)]
             charged = int(l["amount_minor"] or 0) > 0 and l["order_status"] not in ("void",)
             flag = ""
-            if charged and covered_by and not l["pack_drawn"] and l["booking_status"] != "cancelled":
-                flag = "  <-- CHARGED, but a matching pack exists"
+            if (charged and covered_by and l["settlement_mode"] != "token"
+                    and l["booking_status"] != "cancelled"):
+                flag = ("  <-- 2nd player CHARGED; the pack paid only one head" if l["pack_drawn"]
+                        else "  <-- CHARGED, though a pack matches today (check it existed then)")
                 flagged += 1
             print("    %s  %-22s %-9s order %s %-12s %-15s %s%s%s" % (
                 l["starts_at"].strftime("%Y-%m-%d %H:%M"), _a(l["service"])[:22],
                 _a(l["booking_status"]), str(l["order_id"])[:8], _a(l["order_status"]),
                 _a(l["settlement_mode"]), _r(l["amount_minor"]),
-                "  [pack drawn]" if l["pack_drawn"] else "", flag))
+                "  [paid by pack]" if l["settlement_mode"] == "token" else "", flag))
         print("  => %d lesson charge(s) a matching pack could have paid." % flagged)
 
 
