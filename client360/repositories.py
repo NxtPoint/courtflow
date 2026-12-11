@@ -220,9 +220,13 @@ def _bookings(session, *, club_id, user_id, coach_user_id=None, month=None):
                           LEFT JOIN billing.price prc ON prc.id = ol.price_id
                           LEFT JOIN billing.product p ON p.id = prc.product_id
                           WHERE ol.booking_id = bk.id ORDER BY ol.created_at LIMIT 1) AS service_raw,
+                       -- A VOIDED charge was never owed (e.g. a squad-mate moved onto the family
+                       -- pack after the fact), so it must not count, or the row reads R330 for a
+                       -- lesson the pack paid and the month's lesson total disagrees with Billed.
                        (SELECT COALESCE(SUM(ol.amount_minor),0) FROM billing.order_line ol
                           JOIN billing."order" ou ON ou.id = ol.order_id
-                          WHERE ol.booking_id = bk.id AND ou.user_id = :u) AS amount_minor,
+                          WHERE ol.booking_id = bk.id AND ou.user_id = :u
+                            AND ou.status <> 'void') AS amount_minor,
                        ob.status AS order_status, ob.settlement_mode AS settlement_mode
                 FROM diary.booking bk
                 LEFT JOIN diary.resource r ON r.id = bk.resource_id
@@ -233,7 +237,11 @@ def _bookings(session, *, club_id, user_id, coach_user_id=None, month=None):
                     -- bk.order_id — the primary's — is wrong for a partner; match by order.user_id instead).
                     SELECT o2.status, o2.settlement_mode FROM billing."order" o2
                     WHERE o2.id IN (SELECT ol.order_id FROM billing.order_line ol WHERE ol.booking_id = bk.id)
-                      AND o2.user_id = :u ORDER BY o2.created_at LIMIT 1
+                      AND o2.user_id = :u
+                    -- a live order before a voided one: two heads' orders share one created_at
+                    -- (now() is transaction-stable), so a voided head could label the whole lesson
+                    -- "Cancelled" when it went ahead.
+                    ORDER BY (o2.status = 'void'), o2.created_at LIMIT 1
                 ) ob ON true
                 WHERE bk.club_id = :c
                   AND (bk.booked_by_user_id = :u
