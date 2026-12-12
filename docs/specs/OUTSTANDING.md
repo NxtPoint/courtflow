@@ -27,6 +27,18 @@ and the dated log in [README.md](README.md). This file is the forward-looking ba
 - [ ] *(Optional, owner's call)* split the mid-month "invoice outstanding balance" action per coach too;
   today only the month-end run splits.
 
+## ⭐ OPEN FROM 2026-12-11 (coach charge fixes + squad packs)
+
+- **Before 1 Jan:** run `python -m scripts.audit_uninvoiced_charges` in the Render shell. On 12 Dec it
+  listed 5 x R180 November class seats (Allon's kids' class, created 10 Dec, never invoiced). They are
+  correct, and the 1 Jan run bills them. Confirm with Allon that Muhammed Bham's charge sits on his family's
+  paying account (two accounts).
+- **Undecided:** goodwill refunds for cash-paid squad heads (~R200 Stone, ~R300 Frendo).
+  **Untidy:** Olivier Frendo has 3 duplicate accounts.
+- Nicola Stone's pack is at 0; Allon should tell her.
+- Coaches can now fix their own clients' charges and log their own past lessons (CLAUDE.md, coaches'
+  contract). The first month of real use is the test, so watch for confused coach messages.
+
 ## ⭐ NEXT SESSION (from 2026-08-26) — the Spring Day campaign + one opt-in verdict
 
 Two things, both small. Then the Community switch-on below is the next real piece of work.
