@@ -36,7 +36,11 @@ def main():
         "         WHERE id = o.club_id),'Africa/Johannesburg')), 'YYYY-MM-DD') AS delivered, "
         "       NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.surname)), '') AS client, "
         "       (SELECT ol.description FROM billing.order_line ol WHERE ol.order_id = o.id "
-        "         ORDER BY ol.created_at LIMIT 1) AS what "
+        "         ORDER BY ol.created_at LIMIT 1) AS what, "
+        "       to_char(o.created_at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS created, "
+        "       (SELECT i.invoice_number || ' (' || i.status || ')' "
+        "          FROM billing.invoice_line il JOIN billing.invoice i ON i.id = il.invoice_id "
+        "         WHERE il.order_id = o.id ORDER BY i.created_at DESC LIMIT 1) AS last_inv "
         'FROM billing."order" o LEFT JOIN iam."user" u ON u.id = o.user_id '
         "WHERE o.status = 'open' AND o.settled_by_order_id IS NULL AND o.covered_order_ids IS NULL "
         "  AND o.amount_minor > 0 "
@@ -66,9 +70,10 @@ def main():
     for r in rows:
         total += int(r["amount_minor"] or 0)
         who = coach.get(str(r["id"]))
-        print("%-26s %s  R%9.2f  %-28s %-16s order %s" % (
-            _a(r["client"])[:26], r["delivered"], int(r["amount_minor"]) / 100.0, _a(r["what"])[:28],
-            _a(names.get(who) or "club")[:16], str(r["id"])[:8]))
+        print("%-24s %s  R%8.2f  %-10s %-12s created %s  was on: %-22s order %s" % (
+            _a(r["client"])[:24], r["delivered"], int(r["amount_minor"]) / 100.0, _a(r["what"])[:10],
+            _a(names.get(who) or "club")[:12], r["created"], _a(r["last_inv"] or "never invoiced")[:22],
+            str(r["id"])[:8]))
     print("-" * 100)
     print("%d charge(s), R%.2f in total." % (len(rows), total / 100.0))
 
