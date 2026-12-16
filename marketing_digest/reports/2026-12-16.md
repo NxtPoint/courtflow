@@ -6,43 +6,43 @@ _Organic growth from GA4 + Search Console. The 🎯 striking-distance queries ar
 
 ## GA4 — your traffic (last 7 days)
 ### 📊 NextPoint Tennis — GA4 (last 7 days)
-- **286** active users · **523** sessions · **1282** page views
+- **288** active users · **526** sessions · **1284** page views
 - **Top pages:**
     - `/portal` — 313 views
-    - `/` — 253 views
+    - `/` — 255 views
     - `/login` — 212 views
     - `/coach` — 136 views
     - `/pricing` — 106 views
-- **By channel:** Direct 201, Organic Search 191, Referral 117, Unassigned 10, AI Assistant 5, Organic Social 3
+- **By channel:** Direct 203, Organic Search 190, Referral 117, AI Assistant 5, Paid Search 4, Organic Social 3
 
 ## Search Console — what you rank for (last 28 days)
 ### 🔎 https://www.nextpointtennis.com/ — Search Console (last 28 days)
-- **45** clicks · **1595** impressions · CTR 2.8% · avg pos 3.7
+- **47** clicks · **1670** impressions · CTR 2.8% · avg pos 3.8
 - **Top queries:**
-    - “tennis lessons johannesburg” — 5 clicks / 24 impr / pos 1.7
-    - “nextpoint tennis” — 2 clicks / 70 impr / pos 3.3
-    - “tennis courts near me” — 2 clicks / 61 impr / pos 2.9
+    - “tennis lessons johannesburg” — 5 clicks / 25 impr / pos 1.6
+    - “nextpoint tennis” — 2 clicks / 72 impr / pos 3.3
+    - “tennis courts near me” — 2 clicks / 62 impr / pos 2.9
     - “tennis training near me” — 2 clicks / 6 impr / pos 7.5
     - “houghton tennis club” — 1 clicks / 1 impr / pos 2.0
 - **🎯 Striking-distance queries** (pos 8-20 — nudge these to page 1):
-    - “clay court” — pos 9.8, 16 impr, 0 clicks
+    - “clay court” — pos 10.3, 21 impr, 0 clicks
+    - “tennis court near me” — pos 13.2, 5 impr, 0 clicks
     - “tennis near me” — pos 10.4, 5 impr, 0 clicks
-    - “tennis court near me” — pos 11.5, 4 impr, 0 clicks
     - “tennis courts indoors” — pos 9.3, 3 impr, 0 clicks
     - “tennis lessons for kids near me” — pos 9.0, 3 impr, 0 clicks
     - “south tennis courts” — pos 9.0, 2 impr, 0 clicks
     - “tennis player” — pos 10.5, 2 impr, 0 clicks
     - “where can i play tennis near me” — pos 10.0, 2 impr, 0 clicks
 ### 🔎 sc-domain:nextpointtennis.com — Search Console (last 28 days)
-- **324** clicks · **7357** impressions · CTR 4.4% · avg pos 16.1
+- **334** clicks · **7590** impressions · CTR 4.4% · avg pos 15.8
 - **Top queries:**
-    - “nextpoint tennis” — 54 clicks / 73 impr / pos 3.0
-    - “next point tennis” — 43 clicks / 90 impr / pos 1.9
-    - “tennis courts near me” — 15 clicks / 568 impr / pos 4.6
+    - “nextpoint tennis” — 56 clicks / 75 impr / pos 2.9
+    - “next point tennis” — 44 clicks / 92 impr / pos 1.8
+    - “tennis courts near me” — 15 clicks / 597 impr / pos 4.6
     - “next point” — 8 clicks / 19 impr / pos 5.8
     - “nextpoint” — 6 clicks / 7 impr / pos 1.0
 - **🎯 Striking-distance queries** (pos 8-20 — nudge these to page 1):
-    - “neville godwin” — pos 8.4, 40 impr, 1 clicks
+    - “neville godwin” — pos 8.4, 44 impr, 1 clicks
     - “northern suburbs tennis club” — pos 11.1, 15 impr, 1 clicks
     - “beginner tennis lessons” — pos 15.5, 2 impr, 0 clicks
     - “book tennis courts near me” — pos 8.0, 2 impr, 0 clicks
@@ -69,20 +69,20 @@ _Organic growth from GA4 + Search Console. The 🎯 striking-distance queries ar
 
 ## Search Console — what you rank for (last 28 days)
 ### 🔎 https://www.ten-fifty5.com/ — Search Console (last 28 days)
-- **107** clicks · **7244** impressions · CTR 1.5% · avg pos 10.7
+- **109** clicks · **7651** impressions · CTR 1.4% · avg pos 10.7
 - **Top queries:**
     - “ten-fifty5” — 11 clicks / 35 impr / pos 21.7
     - “tennis cut vs swingvision” — 5 clicks / 21 impr / pos 3.6
-    - “swing vision android” — 2 clicks / 94 impr / pos 7.5
+    - “swing vision android” — 2 clicks / 95 impr / pos 7.5
     - “boys under 14” — 1 clicks / 1 impr / pos 4.0
     - “swingvision alternative” — 1 clicks / 16 impr / pos 6.0
 - **🎯 Striking-distance queries** (pos 8-20 — nudge these to page 1):
-    - “swingvision android” — pos 8.2, 180 impr, 1 clicks
-    - “what is a rally in tennis” — pos 8.2, 92 impr, 0 clicks
-    - “tennis statistics” — pos 19.6, 36 impr, 0 clicks
-    - “rallies in tennis” — pos 8.4, 34 impr, 0 clicks
-    - “tennis rallies or rallys” — pos 8.8, 31 impr, 0 clicks
-    - “rallies tennis” — pos 9.0, 21 impr, 0 clicks
+    - “swingvision android” — pos 8.1, 188 impr, 1 clicks
+    - “what is a rally in tennis” — pos 8.1, 98 impr, 0 clicks
+    - “tennis statistics” — pos 19.1, 39 impr, 0 clicks
+    - “rallies in tennis” — pos 8.2, 36 impr, 0 clicks
+    - “tennis rallies or rallys” — pos 8.5, 34 impr, 0 clicks
+    - “rallies tennis” — pos 8.5, 27 impr, 0 clicks
     - “swing vision stick alternative” — pos 8.9, 21 impr, 0 clicks
     - “rallying in tennis” — pos 8.4, 17 impr, 0 clicks
 
