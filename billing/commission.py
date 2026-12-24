@@ -1155,16 +1155,19 @@ def coach_balance(session, *, club_id, coach_user_id) -> int:
 # posts ONE 'payout' coach_ledger entry (idempotent on ref_id=payout.id) that nets the balance.
 # ---------------------------------------------------------------------------
 
-def _payout_ledger_delta(direction, amount, balance):
-    """The SIGNED coach_ledger delta a payout posts. amount is a positive magnitude.
+def _payout_ledger_delta(direction, amount):
+    """The SIGNED coach_ledger delta a payout posts. amount is a positive magnitude, except on an offset.
     club_to_coach -> -amount (club paid the coach; reduces what the club owes).
     coach_to_club -> +amount (coach paid the club; reduces what the coach owes).
-    offset        -> net against the live balance (sign = toward zero)."""
+    offset        -> the amount AS SIGNED: minus lowers what the club owes, plus raises it. It used
+                     to guess the sign from the ledger balance, which is NOT the figure on the card
+                     (the volume discount is never in the ledger): the ledger read negative while the
+                     card said "pay R1,548", so recording it doubled the debt (Allon, 2026-12-24)."""
     if direction == "club_to_coach":
         return -amount
     if direction == "coach_to_club":
         return amount
-    return -amount if balance > 0 else amount   # offset
+    return amount   # offset, already signed
 
 
 def _post_payout_ledger(session, *, club_id, coach_user_id, payout_id, delta, note):
@@ -1185,14 +1188,17 @@ def record_coach_payout(session, *, club_id, coach_user_id, amount_minor, direct
                         method="eft", reference=None, period_label=None, note=None,
                         created_by=None, status="paid") -> Dict[str, Any]:
     """Record a club<->coach settlement and, when status='paid', post the matching coach_ledger entry
-    that nets the running balance (append-only, never an edit). `amount_minor` is a POSITIVE magnitude;
+    that nets the running balance (append-only, never an edit). `amount_minor` is a POSITIVE magnitude,
+    except on an offset, where its SIGN is the direction (minus lowers what the club owes);
     `direction` (club_to_coach|coach_to_club|offset) decides the ledger sign (see _payout_ledger_delta).
     A 'draft' records the intent without moving the balance (flip it with set_payout_status). Returns
     {ok, payout_id, ledger_delta, balance_minor} or {ok:False, error}."""
-    amt = abs(int(amount_minor or 0))
-    if amt <= 0:
-        return {"ok": False, "error": "AMOUNT_REQUIRED"}
     direction = (direction or "").strip().lower()
+    amt = int(amount_minor or 0)
+    if direction != "offset":
+        amt = abs(amt)
+    if amt == 0:
+        return {"ok": False, "error": "AMOUNT_REQUIRED"}
     if direction not in ("club_to_coach", "coach_to_club", "offset"):
         return {"ok": False, "error": "BAD_DIRECTION"}
     method = (method or "eft").strip().lower()
@@ -1216,8 +1222,7 @@ def record_coach_payout(session, *, club_id, coach_user_id, amount_minor, direct
     ).scalar()
     delta = 0
     if status == "paid":
-        bal = coach_balance(session, club_id=club_id, coach_user_id=coach_user_id)
-        delta = _payout_ledger_delta(direction, amt, bal)
+        delta = _payout_ledger_delta(direction, amt)
         _post_payout_ledger(session, club_id=club_id, coach_user_id=coach_user_id, payout_id=pid,
                             delta=delta, note=note or ("payout " + direction))
     return {"ok": True, "payout_id": str(pid), "ledger_delta": delta,
@@ -1248,8 +1253,7 @@ def set_payout_status(session, *, club_id, payout_id, status) -> Dict[str, Any]:
         session.execute(
             text("UPDATE billing.coach_payout SET status='paid', paid_at=now() "
                  "WHERE club_id=:c AND id=:id"), {"c": club_id, "id": str(payout_id)})
-        bal = coach_balance(session, club_id=club_id, coach_user_id=coach)
-        delta = _payout_ledger_delta(row["direction"], abs(int(row["amount_minor"] or 0)), bal)
+        delta = _payout_ledger_delta(row["direction"], int(row["amount_minor"] or 0))
         _post_payout_ledger(session, club_id=club_id, coach_user_id=coach, payout_id=payout_id,
                             delta=delta, note=row["note"] or ("payout " + row["direction"]))
     else:  # void a draft

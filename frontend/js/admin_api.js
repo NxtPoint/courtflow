@@ -409,7 +409,7 @@
     settlementOverview: function () { return A().apiJSON("/api/admin/financials/settlement"); },
     // GET /api/admin/coach-payouts[?coach_user_id=] -> {payouts:[...]}
     coachPayouts: function (opts) { return A().apiJSON("/api/admin/coach-payouts" + qs(opts)); },
-    // POST /api/admin/coach-payouts {coach_user_id,amount_minor,direction,method?,reference?,note?,status?}
+    // POST /api/admin/coach-payouts {coach_user_id,amount_minor,direction,method?,reference?,note?,status?,signed? (true for an offset)}
     recordCoachPayout: function (body) { return A().apiJSON("/api/admin/coach-payouts", { method: "POST", body: body }); },
     // PATCH /api/admin/coach-payouts/:id {status:'paid'|'void'}
     setCoachPayout: function (id, body) { return A().apiJSON("/api/admin/coach-payouts/" + enc(id), { method: "PATCH", body: body }); },

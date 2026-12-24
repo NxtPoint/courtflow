@@ -727,7 +727,9 @@ actually received** — and this needs no monthly commission run, because there 
   Code: `billing.commission.record_coach_payout` (both directions + offset, idempotent on `ref_id=payout.id`)
   writes it; `billing.commission.settlement_overview` is the read that surfaces the balance in the coach P&L
   and the roll-up's "Coach payouts due". The **Record payout** button on the coach P&L card is the ONE place
-  a payout is entered, and it MUST send `period_label` — see the payout gotcha in `GOTCHAS.md`.
+  a payout is entered, and it MUST send `period_label` — see the payout gotcha in `GOTCHAS.md`. An **offset**
+  (a correction, no money moved) is SIGNED: minus lowers what the club owes the coach, plus raises it; the
+  modal shows the resulting balance before saving.
 - **Month-end sweep (the 1st — billing the month just ENDED).** A **GitHub Action** fires the sweep on the
   **1st** of each month. It ran on the **25th** until 2026-08-08, which meant every invoice was issued with
   days of the month still to come: the client paid one number, then saw a larger one online days later, the

@@ -2131,6 +2131,24 @@ def sc_coach_payout(s, fx):
     CM.set_payout_status(s, club_id=fx.club_id, payout_id=d["payout_id"], status="paid")
     check("flipping the draft to paid posts a +R50 settlement (coach paid club)",
           CM.coach_balance(s, club_id=fx.club_id, coach_user_id=fx.coach_uid) == 5000)
+    # AN OFFSET GOES THE WAY ITS SIGN SAYS, whatever the ledger balance is. It used to guess from that
+    # balance, and with the ledger negative "clear R1,548" doubled the debt (2026-12-24).
+    def off(amt, **kw):
+        return CM.record_coach_payout(s, club_id=fx.club_id, coach_user_id=fx.coach_uid,
+                                      amount_minor=amt, direction="offset", method="offset", **kw)
+    o1 = off(-8000)
+    check("a minus offset lowers what the club owes", o1["ledger_delta"] == -8000
+          and o1["balance_minor"] == -3000, str(o1))
+    o2 = off(-1000)
+    check("...and still lowers it when the ledger balance is already negative",
+          o2["ledger_delta"] == -1000 and o2["balance_minor"] == -4000, str(o2))
+    o3 = off(6000)
+    check("a plus offset raises it", o3["ledger_delta"] == 6000 and o3["balance_minor"] == 2000, str(o3))
+    od = off(-2000, status="draft")
+    CM.set_payout_status(s, club_id=fx.club_id, payout_id=od["payout_id"], status="paid")
+    check("a drafted minus offset keeps its sign when paid",
+          CM.coach_balance(s, club_id=fx.club_id, coach_user_id=fx.coach_uid) == 0)
+    check("a zero offset is refused", off(0).get("error") == "AMOUNT_REQUIRED")
 
 
 def sc_month_end_sweep(s, fx):

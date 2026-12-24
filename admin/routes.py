@@ -1583,7 +1583,9 @@ def list_coach_payouts_route():
 def record_coach_payout_route():
     """Record a club<->coach settlement. Body: {coach_user_id, amount_minor, direction
     (club_to_coach|coach_to_club|offset), method?(eft|cash|offset), reference?, period_label?,
-    note?, status?(paid|draft)}. A 'paid' payout nets the coach_ledger balance (append-only)."""
+    note?, status?(paid|draft), signed?}. A 'paid' payout nets the coach_ledger balance (append-only).
+    An offset's amount is SIGNED (minus lowers what the club owes) and must say `signed: true`: a page
+    loaded before that rule sends a bare positive, which would now RAISE the debt, so it is refused."""
     p, err = _admin()
     if err:
         return err
@@ -1591,6 +1593,9 @@ def record_coach_payout_route():
     coach_uid = (b.get("coach_user_id") or "").strip()
     if not coach_uid:
         return jsonify(error="coach_user_id required"), 400
+    if (b.get("direction") or "").strip().lower() == "offset" and b.get("signed") is not True:
+        return jsonify(error="OFFSET_NEEDS_SIGN",
+                       message="Offsets have changed. Refresh the page and record it again."), 422
     from billing import commission as comm
     with session_scope() as s:
         res = comm.record_coach_payout(

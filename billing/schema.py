@@ -608,7 +608,7 @@ _DDL = [
         coach_user_id      uuid NOT NULL,
         direction          text NOT NULL
                              CHECK (direction IN ('club_to_coach','coach_to_club','offset')),
-        amount_minor       integer NOT NULL,             -- POSITIVE magnitude; ledger sign is derived
+        amount_minor       integer NOT NULL,             -- POSITIVE magnitude; an offset is SIGNED (since 2026-12-24)
         currency           text NOT NULL DEFAULT 'ZAR',
         method             text NOT NULL DEFAULT 'eft'
                              CHECK (method IN ('eft','cash','offset')),

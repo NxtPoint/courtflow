@@ -829,7 +829,7 @@
     m.body.appendChild(el("p", { class: "cf-muted", style: "margin:0 0 12px;font-size:.86rem", text:
       (bal < 0 ? "Owed by coach: " : "Pay to coach: ") + money(Math.abs(bal), cur) + (bal === 0 ? " — settled" : "") +
       ". Recording a payout posts a ledger entry so the balance reflects money that actually moved." }));
-    var dir = el("select", { class: "cf-input" }, [["club_to_coach", "Pay the coach"], ["coach_to_club", "Collect from the coach"], ["offset", "Offset / adjustment"]].map(function (o) {
+    var dir = el("select", { class: "cf-input" }, [["club_to_coach", "Pay the coach"], ["coach_to_club", "Collect from the coach"], ["offset", "Offset / correction (no money moved)"]].map(function (o) {
       return el("option", { value: o[0], text: o[1], selected: o[0] === (bal >= 0 ? "club_to_coach" : "coach_to_club") });
     }));
     // Default the AMOUNT to the month's due-now, not the all-time balance: this button sits on the
@@ -841,7 +841,31 @@
     var ref = el("input", { class: "cf-input", placeholder: "Bank / reference (optional)" });
     var note = el("input", { class: "cf-input", placeholder: "Note (optional)" });
     m.body.appendChild(el("div", { class: "cf-field" }, [el("label", { text: "Direction" }), dir]));
-    m.body.appendChild(el("div", { class: "cf-field" }, [el("label", { text: "Amount" }), amt]));
+    // SAY WHERE IT LANDS BEFORE IT IS SAVED. An offset carries its own sign (minus lowers what the club
+    // owes, plus raises it), and a wrong direction used to show only after it had doubled the debt.
+    var preview = el("div", { class: "cf-muted", style: "margin-top:4px;font-size:.86rem" });
+    function balWord(v) { return v === 0 ? "settled" : (v < 0 ? "Owed by coach " : "Pay to coach ") + money(Math.abs(v), cur); }
+    function deltaMinor() {
+      var f = parseFloat(amt.value);
+      if (isNaN(f)) return null;
+      var c = Math.round(f * 100);
+      return dir.value === "offset" ? c : (dir.value === "coach_to_club" ? Math.abs(c) : -Math.abs(c));
+    }
+    function showPreview() {
+      var d = deltaMinor();
+      preview.textContent = (dir.value === "offset" ? "Minus lowers what the club owes the coach, plus raises it. " : "")
+        + (d ? "After this: " + balWord(bal + d) + "." : "");
+    }
+    dir.addEventListener("change", function () {
+      // Switching to an offset starts from the entry that clears the balance, sign included.
+      var f = parseFloat(amt.value);
+      if (dir.value === "offset") amt.value = (-bal / 100).toFixed(2);
+      else if (!isNaN(f)) amt.value = Math.abs(f).toFixed(2);
+      showPreview();
+    });
+    amt.addEventListener("input", showPreview);
+    m.body.appendChild(el("div", { class: "cf-field" }, [el("label", { text: "Amount" }), amt, preview]));
+    showPreview();
     m.body.appendChild(el("div", { class: "cf-field" }, [
       el("label", { text: "Settles which month" }), per,
       el("div", { class: "cf-muted cf-tiny", style: "margin-top:4px", text:
@@ -853,11 +877,14 @@
     m.body.appendChild(el("div", { class: "cf-field" }, [el("label", { text: "Note" }), note]));
     m.body.appendChild(el("div", { class: "cf-row", style: "justify-content:flex-end;gap:8px;margin-top:10px" }, [
       el("button", { class: "cf-btn", text: "Close", onclick: m.close }),
-      el("button", { class: "cf-btn cf-btn-primary", text: "Record payout", onclick: function () {
-        var f = parseFloat(amt.value);
-        if (isNaN(f) || f <= 0) { UI.toast("Enter a valid amount.", "warn"); return; }
-        window.AdminAPI.recordCoachPayout({ coach_user_id: pnl.coach_user_id, amount_minor: Math.round(f * 100), direction: dir.value, method: meth.value, reference: (ref.value.trim() || null), note: (note.value.trim() || null), period_label: (per.value || "").trim() || null })
-          .then(function () { UI.toast("Payout recorded.", "info"); m.close(); (then || function () {})(); }, function (e) { UI.toast(UI.errMsg(e), "error"); });
+      el("button", { class: "cf-btn cf-btn-primary", text: "Record payout", onclick: function (ev) {
+        var f = parseFloat(amt.value), isOffset = dir.value === "offset", btn = ev.currentTarget;
+        if (isNaN(f) || Math.round(f * 100) === 0 || (!isOffset && f < 0)) {
+          UI.toast(f < 0 ? "Only an offset can be negative." : "Enter a valid amount.", "warn"); return;
+        }
+        btn.disabled = true;   // one press, one payout: a second click while it saves recorded it twice
+        window.AdminAPI.recordCoachPayout({ coach_user_id: pnl.coach_user_id, amount_minor: Math.round(f * 100), direction: dir.value, signed: isOffset, method: meth.value, reference: (ref.value.trim() || null), note: (note.value.trim() || null), period_label: (per.value || "").trim() || null })
+          .then(function () { UI.toast("Payout recorded.", "info"); m.close(); (then || function () {})(); }, function (e) { btn.disabled = false; UI.toast(UI.errMsg(e), "error"); });
       } }),
     ]));
   }

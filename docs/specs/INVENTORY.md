@@ -201,7 +201,7 @@ EXACTLY to the coach/club total; `earnings_clients`) · **`GET financials/transa
 non-zero `coach_ledger` balance — the club↔coach settlement worklist; `commission.settlement_overview`) ·
 **`GET coach-payouts`** (`?coach_user_id=` — list recorded settlements) · **`POST coach-payouts`** (record a
 club↔coach settlement — `{coach_user_id, amount_minor, direction, method?, reference?, period_label?, note?,
-status?}`; a `paid` payout nets the `coach_ledger` balance append-only; `commission.record_coach_payout`) ·
+status?, signed?}` — an offset must send `signed: true`; a `paid` payout nets the `coach_ledger` balance append-only; `commission.record_coach_payout`) ·
 **`PATCH coach-payouts/<id>`** (flip status: draft→paid posts the ledger entry, or void a draft;
 `commission.set_payout_status`) · `GET refund-requests` ·
 `POST refund-requests/<id>/{approve,decline}` · **`GET people/<id>`** (the unified **person 360** —
@@ -413,7 +413,7 @@ coach BCC only on his own lesson/class. (`send_booking_confirmation` is legacy; 
   - *New tables (2026-07-11 — club↔coach settlement + month-end sweep):* **`billing.coach_payout`** — a
     recorded club↔coach settlement (the missing half of the loop; the cockpit REPORTS the running
     `coach_ledger` balance, a payout pays it DOWN): `direction club_to_coach|coach_to_club|offset`,
-    `amount_minor` (positive magnitude, ledger sign derived), `method eft|cash|offset`, `reference`,
+    `amount_minor` (positive magnitude, ledger sign derived; an offset is signed), `method eft|cash|offset`, `reference`,
     `period_label`, `status draft|paid|void`, `note`, `created_by_user_id`, `paid_at`. A `paid` payout posts
     ONE append-only `coach_ledger` `entry_type='payout'` entry, made idempotent by the new partial unique
     index **`ux_coach_ledger_payout`** (`ON billing.coach_ledger (club_id, coach_user_id, ref_id) WHERE
@@ -652,7 +652,7 @@ dashboard (`sync:false`).
   No DB, no env, ~1s. A JS file that doesn't parse is dead in the browser entirely.
 - Schema idempotency: `python -m db` **twice** → second run a no-op.
 - Integration: throwaway `postgres:16` + `python -m scripts.seed_nextpoint`; scenario harnesses
-  `python -m scripts.test_all` → **booking 863 / billing 814 / statement 67** (`test_booking_scenarios` /
+  `python -m scripts.test_all` → **booking 863 / billing 819 / statement 67** (`test_booking_scenarios` /
   `test_billing_scenarios` / **`test_statement_reconciliation`** — no double-count, pay-all-once, partial
   settle, void/write-off, arrears↔orders lockstep, plus coach/per-service two-tier pricing, class rate-card,
   on-behalf pack draw, cancel-fee/paid-resize & covered-reschedule guards, plus **`sc_wallet_adjust`** +

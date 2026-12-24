@@ -889,6 +889,15 @@ every render — a mismatch shows a WARNING BANNER rather than a number nobody c
 Money → Coach statement = summary + a coach dropdown (ONE coach at a time). Guarded by
 `sc_coach_settlement_statement`.
 
+### AN OFFSET CARRIES ITS OWN SIGN — NEVER GUESS IT FROM THE LEDGER (2026-12-24)
+An "Offset / adjustment" payout took its direction from the all-time ledger balance. That is not the figure
+on the coach card: the volume discount is applied by the settlement and never enters the ledger, so a coach
+over 80 hours drifts negative there while the card correctly says "pay to coach". Recording R1,548 to clear
+Allon's card therefore ADDED R1,548, and the next attempt added R3,096. Now minus lowers what the club owes
+and plus raises it, the modal shows the resulting balance before saving, and the route refuses an offset
+without `signed: true` (a stale page's bare positive would raise the debt). Offsets recorded before this
+date are stored positive; the ledger entry holds their real direction. Guarded by `sc_coach_payout`.
+
 ### A PAYOUT MUST SAY WHICH MONTH IT SETTLES — AND THE SCREEN THAT RECORDS ONE MUST ASK (2026-08-10)
 
 A payout is credited to the month it **settles** (`billing.coach_payout.period_label`), not the day
