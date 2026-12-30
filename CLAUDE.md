@@ -84,14 +84,14 @@ no ruff/black/mypy/pytest config exists, by choice. Deps: `pip install -r requir
    construction cannot see it. `--strict` exits 1 for a pre-merge gate.
 5. `python -m scripts.test_all` — the JS parse gate (first, no DB) then three rollback-only
    scratch-DB harnesses. Current green baseline:
-   **booking 863 / billing 819 / statement 67**. Each uses its own scratch club and always rolls back.
+   **booking 876 / billing 819 / statement 67**. Each uses its own scratch club and always rolls back.
    **In the last 3 days of a month ~30 billing checks fail on correct code** (settlement and statement
    figures reading R0): the harness books 3 days ahead, so its sessions land in NEXT month while those
    checks read this one. Compare the failures against the untouched code before believing them.
    Run one lane's harness standalone while iterating (each needs `DATABASE_URL` = a local sandbox):
    `python -m scripts.test_booking_scenarios` (diary) · `python -m scripts.test_billing_scenarios` (billing) ·
    `python -m scripts.test_statement_reconciliation`.
-   **There is no per-test filter** — each harness runs its whole `SCENARIOS` list (108/105/12 `sc_*`
+   **There is no per-test filter** — each harness runs its whole `SCENARIOS` list (109/105/12 `sc_*`
    functions, each in its own SAVEPOINT). To iterate on ONE scenario, temporarily narrow that list;
    don't commit the narrowing. **When the numbers move, run `python -m scripts.audit_docs` and update
    EVERY doc it names** — the baseline is repeated in ~7 files and the gate fails unless they all
@@ -178,7 +178,7 @@ re-run or a doubled schedule is safe. When adding a recurring job, add a workflo
 
 **One Postgres DB, seven schemas** (idempotent boot DDL, no migration framework; `db.py` runs `BOOT_MODULES`):
 - `club.*` — tenants/config/branding/location/policies
-- `iam.*` — user↔Clerk, membership, coach_profile, dependents, coach_invite
+- `iam.*` — user↔Clerk, membership, coach_profile, coach_photo, dependents, coach_invite
 - `diary.*` — resources, availability, booking, class_session, enrolment, waitlist, recurrence (**the heart**);
   a **GiST exclusion constraint** (needs `btree_gist`) enforces no-double-booking
 - `billing.*` — product, price, order, payment (carries `recorded_by_user_id` = who took a desk payment),
@@ -763,7 +763,6 @@ money decision quietly defaulted instead of being made.*
   a dead script, not an auth problem.
 
 ## Still needs Tomo (config, not code)
-- **S3** (`S3_BUCKET` + AWS keys) for coach photo uploads — until set, coaches paste a photo URL.
 - **SES** transactional email is **LIVE** (interim — rides the Ten-Fifty5 AWS account, `eu-north-1`). The
   sending key carries **`AmazonSESFullAccess`** (`ses:*`, so `ses:SendRawEmail`/MIME **attachments work** — the
   earlier "interim key lacks SendRawEmail" note was wrong). **Invoice PDF email attachment is ON + confirmed

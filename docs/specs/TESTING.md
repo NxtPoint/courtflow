@@ -423,7 +423,6 @@ once, ever, and only to a genuinely new account).
   the UI to copy. The `.ics` "Add to calendar" works in-app, but the email **attachment is OFF by choice**
   (`EMAIL_ICS_ENABLED=0`; the SES key has `ses:SendRawEmail` — invoice PDFs already attach — so flip to `1` to enable). **Klaviyo
   marketing** is still dark (no key). Long-term CourtFlow-domain setup: [SES-SETUP.md](SES-SETUP.md).
-- **Coach photo upload** needs S3 → until then **paste a photo URL**.
 - **Gated (review-coach) lessons** settle **pay-at-court** — no online prepay for an unconfirmed lesson.
 - **Cold starts** do not apply on the **Starter** plan (both web services). Not a concern.
 - **Website-traffic analytics** accrue from go-live (no historical page-views/geo).

@@ -1469,7 +1469,7 @@
         wl.appendChild(wlist); wrap.appendChild(wl);
       }
       set(wrap);
-    }, function (e) { set(el("div", {}, [pageHeader("Roster", "Diary", "#/diary"), el("div", { class: "cf-empty", text: UI.errMsg(e) })])); });
+    }, function (e) { set(el("div", {}, [UI.pageHeader("Roster", "Diary", "#/diary"), el("div", { class: "cf-empty", text: UI.errMsg(e) })])); });
   }
 
   async function renderDiaryClasses(box) {

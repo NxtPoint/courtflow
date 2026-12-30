@@ -11,6 +11,7 @@
 # (billing.product kind='lesson' + billing.price) CRUD, and onboarding step derivation.
 
 import logging
+import time
 
 from sqlalchemy import text
 
@@ -48,10 +49,28 @@ def _rows(rows):
 # profile (iam.coach_profile + iam.user) — always scoped to (club_id, user_id)
 # ---------------------------------------------------------------------------
 
+def publish_status(profile):
+    """Is this coach on the public site, and if not, what is stopping it? THE one rule: an active
+    coach who has not hidden themselves appears as soon as they have BOTH a photo and a bio.
+    `list_public_coaches` filters with this same function, so the screen cannot disagree with the site."""
+    missing = [k for k, v in (("photo", _public_photo(profile.get("photo_url"))),
+                              ("bio", (profile.get("bio") or "").strip())) if not v]
+    hidden = profile.get("public_visibility") is False
+    active = profile.get("member_status") == "active"
+    return {"live": active and not hidden and not missing, "hidden": hidden,
+            "active": active, "missing": missing}
+
+
+def _public_photo(url):
+    """Only a photo a visitor's browser can load safely: https, or one of our own paths."""
+    url = (url or "").strip()
+    return url if url.startswith(("https://", "/img/", "/coach-photo/")) else None
+
+
 def get_profile(session, *, club_id, user_id):
-    """The coach's own profile: coach_profile fields + the user's name/email/phone.
-    Scoped to (club_id, user_id) so a coach can only ever read their own row."""
-    return _row(session.execute(
+    """The coach's own profile: coach_profile fields + the user's name/email/phone, plus `publish`
+    (see publish_status). Scoped to (club_id, user_id) so a coach can only ever read their own row."""
+    prof = _row(session.execute(
         text("""
             SELECT cp.id, cp.club_id, cp.user_id, cp.display_name, cp.headline, cp.bio,
                    cp.photo_url, cp.specialties, cp.languages, cp.qualifications,
@@ -61,6 +80,9 @@ def get_profile(session, *, club_id, user_id):
                      WHERE r.id = cp.preferred_court_resource_id) AS preferred_court_name,
                    cp.default_lesson_price_id, cp.onboarding_completed,
                    u.first_name, u.surname, u.email, u.phone,
+                   (SELECT m.member_status FROM iam.membership m
+                     WHERE m.club_id = cp.club_id AND m.user_id = cp.user_id
+                       AND m.role = 'coach') AS member_status,
                    cp.created_at, cp.updated_at
             FROM iam.coach_profile cp
             JOIN iam.user u ON u.id = cp.user_id
@@ -68,6 +90,104 @@ def get_profile(session, *, club_id, user_id):
         """),
         {"c": club_id, "u": user_id},
     ).mappings().first())
+    if prof:
+        prof["publish"] = publish_status(prof)
+    return prof
+
+
+# The fields the public site may show. NEVER email/phone/user_id — this list is served with no login.
+_PUBLIC_FIELDS = ("display_name", "headline", "bio", "specialties", "languages",
+                  "qualifications", "years_experience")
+
+
+def list_public_coaches(session, *, club_slug):
+    """The coaches the public site shows, straight from their own profiles (publish_status decides)."""
+    rows = session.execute(
+        text("""
+            SELECT cp.display_name, cp.headline, cp.bio, cp.photo_url, cp.specialties, cp.languages,
+                   cp.qualifications, cp.years_experience, cp.is_bookable, cp.public_visibility,
+                   m.member_status
+            FROM club.club c
+            JOIN iam.membership m ON m.club_id = c.id AND m.role = 'coach'
+            JOIN iam.coach_profile cp ON cp.club_id = c.id AND cp.user_id = m.user_id
+            WHERE c.slug = :s
+            ORDER BY cp.rank NULLS LAST, cp.created_at
+        """),
+        {"s": (club_slug or "").strip().lower()},
+    ).mappings().all()
+    out = []
+    for r in rows:
+        if not publish_status(r)["live"]:
+            continue
+        coach = {k: r[k] for k in _PUBLIC_FIELDS}
+        coach["photo_url"] = _public_photo(r["photo_url"])
+        coach["is_bookable"] = r["is_bookable"] is not False
+        out.append(coach)
+    return out
+
+
+# --- profile photo (iam.coach_photo) --------------------------------------
+
+MAX_PHOTO_BYTES = 3 * 1024 * 1024
+
+
+def photo_type(data):
+    """The image type from the BYTES, never from what the caller claims — it is served publicly."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def save_photo(session, *, club_id, user_id, data):
+    """Store the coach's photo and point their profile at it. Returns the refreshed profile, or None
+    when the bytes are not a usable image. `?v=` changes per upload so browsers fetch the new one."""
+    ctype = photo_type(data or b"")
+    if not ctype or len(data) > MAX_PHOTO_BYTES:
+        return None
+    ensure_profile(session, club_id=club_id, user_id=user_id)
+    pid = session.execute(
+        text("SELECT id FROM iam.coach_profile WHERE club_id = :c AND user_id = :u"),
+        {"c": club_id, "u": user_id}).scalar_one()
+    session.execute(
+        text("INSERT INTO iam.coach_photo (coach_profile_id, club_id, content_type, data) "
+             "VALUES (:p, :c, :t, :d) ON CONFLICT (coach_profile_id) DO UPDATE SET "
+             "content_type = EXCLUDED.content_type, data = EXCLUDED.data, updated_at = now()"),
+        {"p": pid, "c": club_id, "t": ctype, "d": data})
+    session.execute(
+        text("UPDATE iam.coach_profile SET photo_url = :url, updated_at = now() WHERE id = :p"),
+        {"p": pid, "url": f"/coach-photo/{pid}?v={int(time.time())}"})
+    return get_profile(session, club_id=club_id, user_id=user_id)
+
+
+def get_photo(session, *, profile_id):
+    """(content_type, bytes) or None. No club filter: the id is an unguessable uuid and the picture
+    exists to be shown publicly."""
+    row = session.execute(
+        text("SELECT content_type, data FROM iam.coach_photo WHERE coach_profile_id = :p"),
+        {"p": profile_id}).first()
+    return (row[0], bytes(row[1])) if row else None
+
+
+def profile_fields(body):
+    """A PATCH body -> (patch_profile kwargs, error). Shared by the coach's own route and the owner's
+    edit of a coach, so both accept exactly the same fields. `rank` is deliberately not here."""
+    for arr in ("specialties", "languages", "qualifications"):
+        if body.get(arr) is not None and not isinstance(body[arr], list):
+            return None, arr + " must be a list"
+    kw = {k: body.get(k) for k in (
+        "display_name", "headline", "bio", "photo_url", "specialties", "languages", "qualifications",
+        "years_experience", "is_bookable", "public_visibility", "review_bookings", "phone",
+        "first_name", "surname")}
+    # Preferred court is set-or-leave, not COALESCE: only forward it when the key is actually
+    # present, so a partial PATCH can't silently wipe it — and an explicit null/"" DOES clear it
+    # back to "no preference".
+    if "preferred_court_resource_id" in body:
+        kw["preferred_court_resource_id"] = body.get("preferred_court_resource_id") or None
+    return kw, None
 
 
 def ensure_profile(session, *, club_id, user_id):

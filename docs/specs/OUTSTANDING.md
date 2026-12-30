@@ -328,7 +328,6 @@ the refund, lesson and class lifecycles. All scenario-guarded, each verified by 
       see a "Coming soon" card). Depends on the TF5-side env staying set.
 - [x] ~~**`KLAVIYO_API_KEY`**~~ — **DONE 2026-08.** Marketing is LIVE. Then schedule
       the two manual cohort scripts (`scripts/klaviyo_reactivation.py`, `scripts/klaviyo_trial_cohort.py`).
-- [ ] **`S3_BUCKET` + AWS keys** → coach photo uploads (coaches paste a URL until then).
 - [ ] **SES follow-ups:** ~~SendRawEmail dependency~~ **RESOLVED 2026-07-18** — the sending key carries
       `AmazonSESFullAccess` (`ses:*`, incl. `ses:SendRawEmail`), so `EMAIL_INVOICE_PDF_ENABLED=1` is **ON**
       (invoices email the PDF attached). Remaining: (a) optionally flip `EMAIL_ICS_ENABLED=1` (permission now

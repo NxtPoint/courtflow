@@ -1293,6 +1293,54 @@ def patch_coach(user_id):
     return jsonify(ok=True), 200
 
 
+@admin_bp.get("/coaches/<user_id>/profile")
+def get_coach_profile(user_id):
+    """Exactly what this coach typed into their own profile, plus whether it is on the public site."""
+    p, err = _admin()
+    if err:
+        return err
+    from coach import repositories as coach_repo
+    with session_scope() as s:
+        if not repo.is_club_coach(s, club_id=p.club_id, user_id=user_id):
+            return jsonify(error="NOT_FOUND"), 404
+        coach_repo.ensure_profile(s, club_id=p.club_id, user_id=user_id)
+        profile = coach_repo.get_profile(s, club_id=p.club_id, user_id=user_id)
+    return jsonify(profile=profile), 200
+
+
+@admin_bp.patch("/coaches/<user_id>/profile")
+def patch_coach_profile(user_id):
+    """The owner overwrites a coach's profile — the SAME row and fields the coach edits."""
+    p, err = _admin()
+    if err:
+        return err
+    from coach import repositories as coach_repo
+    fields, bad = coach_repo.profile_fields(_body())
+    if bad:
+        return jsonify(error=bad), 400
+    with session_scope() as s:
+        if not repo.is_club_coach(s, club_id=p.club_id, user_id=user_id):
+            return jsonify(error="NOT_FOUND"), 404
+        profile = coach_repo.patch_profile(s, club_id=p.club_id, user_id=user_id, **fields)
+    return jsonify(profile=profile), 200
+
+
+@admin_bp.post("/coaches/<user_id>/photo")
+def post_coach_photo(user_id):
+    p, err = _admin()
+    if err:
+        return err
+    from coach import repositories as coach_repo
+    data = request.get_data(cache=False)
+    with session_scope() as s:
+        if not repo.is_club_coach(s, club_id=p.club_id, user_id=user_id):
+            return jsonify(error="NOT_FOUND"), 404
+        profile = coach_repo.save_photo(s, club_id=p.club_id, user_id=user_id, data=data)
+    if profile is None:
+        return jsonify(error="BAD_PHOTO", message="Use a JPG, PNG or WebP picture under 3 MB."), 400
+    return jsonify(profile=profile), 200
+
+
 # ---------------------------------------------------------------------------
 # commission engine — coach agreements + commission rules (owner config)
 # The owner monetises coaches via rent AND/OR commission % (additive, per coach). Commission

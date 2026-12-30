@@ -280,6 +280,17 @@
     // DELETE /api/admin/coaches/:id  (remove a coach from the club)
     removeCoach: function (id) { return A().apiJSON("/api/admin/coaches/" + enc(id), { method: "DELETE" }); },
     // PATCH /api/admin/coaches/:id  body:{is_bookable}  (Hide/Unhide a coach)
+    // GET/PATCH /api/admin/coaches/:id/profile -> {profile} — what the coach typed in, owner-editable.
+    coachProfile: function (id) { return A().apiJSON("/api/admin/coaches/" + enc(id) + "/profile"); },
+    patchCoachProfile: function (id, body) { return A().apiJSON("/api/admin/coaches/" + enc(id) + "/profile", { method: "PATCH", body: body }); },
+    // POST /api/admin/coaches/:id/photo  body: raw image bytes -> {profile}
+    uploadCoachPhoto: function (id, blob) {
+      return A().apiFetch("/api/admin/coaches/" + enc(id) + "/photo", { method: "POST", headers: { "Content-Type": blob.type }, body: blob }).then(async function (res) {
+        var d = null; try { d = await res.json(); } catch (e) {}
+        if (!res.ok) throw new Error((d && (d.message || d.error)) || ("Upload failed (" + res.status + ")."));
+        return d;
+      });
+    },
     patchCoach: function (id, body) { return A().apiJSON("/api/admin/coaches/" + enc(id), { method: "PATCH", body: body }); },
     // PATCH /api/admin/products/:id  body: {name?,description?,active?}
     patchProduct: function (id, body) { return A().apiJSON("/api/admin/products/" + enc(id), { method: "PATCH", body: body }); },
@@ -2119,7 +2130,7 @@
     }
 
     function openCoach(c, ag) {
-      var uid = c.user_id || c.id, pending = isPending(c);
+      var uid = c.user_id || c.id, pending = isPending(c), profForm = null;
       var m = { rent_minor: ag.rent_minor || 0, rent_day: ag.rent_day || 1, coach_pct: (ag.coach_pct != null ? ag.coach_pct : ""), billing_model: ag.billing_model || "commission", invoices_own_clients: !!ag.invoices_own_clients };
       render();
       function render() {
@@ -2130,6 +2141,17 @@
         var det = el("div", { class: "cf-card" }, [el("h3", { text: "Details" }), el("div", { class: "cf-muted", text: (c.email || "") + (pending ? " · invite pending" : "") })]);
         if (pending) det.appendChild(el("button", { class: "cf-btn cf-btn-sm", style: "margin-top:10px", text: "Resend invite", onclick: function () { window.AdminAPI.resendCoachInvite(uid).then(function (r) { if (r && r.invite_link) { try { navigator.clipboard.writeText(r.invite_link); } catch (e) {} } UI.toast("Invite re-issued.", "info"); }, function (e) { UI.toast(UI.errMsg(e), "error"); }); } }));
         host.appendChild(det);
+        // PUBLIC PROFILE — the coach's own form (CoachUI.profile), pointed at this coach. No button of
+        // its own: "Save & close" above saves the whole screen, so an edited bio can't be left behind.
+        var profBox = el("div", {}, [el("div", { class: "cf-loading", text: "Loading profile…" })]);
+        host.appendChild(profBox);
+        window.AdminAPI.coachProfile(uid).then(function (r) {
+          profForm = window.CoachUI.profile(profBox, r.profile, {
+            title: "Public profile — what " + coachName(c) + " entered", noButton: true,
+            api: { save: function (b) { return window.AdminAPI.patchCoachProfile(uid, b); },
+                   uploadPhoto: function (b) { return window.AdminAPI.uploadCoachPhoto(uid, b); } },
+          });
+        }).catch(function (e) { UI.clear(profBox); profBox.appendChild(el("div", { class: "cf-empty", text: UI.errMsg(e) })); });
         var rentI = input({ value: fromMinor(m.rent_minor), placeholder: "0.00", style: "max-width:120px" }); rentI.addEventListener("input", function () { m.rent_minor = toMinor(rentI.value) || 0; });
         var dayI = input({ type: "number", min: 1, max: 28, value: m.rent_day, style: "max-width:80px" }); dayI.addEventListener("input", function () { m.rent_day = num(dayI.value) || 1; });
         host.appendChild(el("div", { class: "cf-card" }, [el("h3", { text: "Monthly rent" }), el("div", { class: "cf-row", style: "gap:8px;align-items:center" }, [rentI, el("span", { class: "cf-muted", text: "on day" }), dayI])]));
@@ -2169,6 +2191,7 @@
       async function save(btn) {
         btn.disabled = true; btn.textContent = "Saving…";
         try {
+          if (profForm && !(await profForm.save())) { btn.disabled = false; btn.textContent = "Save & close"; return; }
           await window.AdminAPI.putCoachAgreement(uid, { rent_minor: m.rent_minor, rent_day: m.rent_day, billing_model: m.billing_model, invoices_own_clients: m.invoices_own_clients });
           if (m.coach_pct !== "" && m.coach_pct != null) { var v = parseFloat(m.coach_pct); if (!isNaN(v)) await window.AdminAPI.setCommissionRule({ coach_user_id: uid, commission_pct: Math.max(0, Math.min(100, v)) }); }
           UI.toast("Saved.", "info"); renderList();

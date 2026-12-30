@@ -9,13 +9,11 @@
 # principal.user_id, so a coach can never touch another coach's data. Plain SQL via the
 # repositories; multi-tenant club_id-scoped throughout.
 #
-# Imports stay lazy where practical (boto3 in photo-presign is guarded so the lane never
-# hard-depends on S3). The repositories import is module-level (pure SQL, no DB at import).
+# The repositories import is module-level (pure SQL, no DB at import).
 
 import logging
-import os
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from auth import resolve_principal
 from db import session_scope
@@ -130,30 +128,11 @@ def patch_profile():
     if err:
         return err
     b = _body()
-    # text[] fields must be lists when supplied (same guard as specialties).
-    for arr in ("specialties", "languages", "qualifications"):
-        v = b.get(arr)
-        if v is not None and not isinstance(v, list):
-            return jsonify(error=arr + " must be a list"), 400
-    # rank is admin-only — the repo doesn't accept it, so it's ignored even if sent.
+    fields, bad = repo.profile_fields(b)
+    if bad:
+        return jsonify(error=bad), 400
     with session_scope() as s:
-        profile = repo.patch_profile(
-            s, club_id=p.club_id, user_id=p.user_id,
-            display_name=b.get("display_name"), headline=b.get("headline"),
-            bio=b.get("bio"), photo_url=b.get("photo_url"),
-            specialties=b.get("specialties"), languages=b.get("languages"),
-            qualifications=b.get("qualifications"),
-            years_experience=b.get("years_experience"),
-            is_bookable=b.get("is_bookable"), public_visibility=b.get("public_visibility"),
-            review_bookings=b.get("review_bookings"),
-            # Preferred court is set-or-leave, not COALESCE: only forward it when the key is
-            # actually present, so a partial PATCH can't silently wipe it — and an explicit
-            # null/"" DOES clear it back to "no preference".
-            **({"preferred_court_resource_id": (b.get("preferred_court_resource_id") or None)}
-               if "preferred_court_resource_id" in b else {}),
-            phone=b.get("phone"),
-            first_name=b.get("first_name"), surname=b.get("surname"),
-        )
+        profile = repo.patch_profile(s, club_id=p.club_id, user_id=p.user_id, **fields)
     return jsonify(profile=profile), 200
 
 
@@ -408,60 +387,46 @@ def patch_class_session(session_id):
 
 
 # ---------------------------------------------------------------------------
-# photo upload presign (S3 if configured; else tell the frontend to fall back)
+# profile photo — the browser shrinks it and posts the raw bytes; stored in iam.coach_photo
 # ---------------------------------------------------------------------------
 
-def _s3_configured():
-    return bool(
-        os.getenv("S3_BUCKET")
-        and (os.getenv("AWS_ACCESS_KEY_ID") or os.getenv("AWS_PROFILE")
-             or os.getenv("AWS_ROLE_ARN") or os.getenv("AWS_WEB_IDENTITY_TOKEN_FILE"))
-    )
-
-
-@coach_bp.post("/photo-presign")
-def photo_presign():
-    """Return a presigned S3 PUT for the coach to upload a profile photo, IF S3 is configured
-    (env S3_BUCKET + AWS creds present). Otherwise return {configured:false} so the frontend
-    falls back to a photo-URL paste. boto3 import is guarded — the lane never hard-requires S3."""
+@coach_bp.post("/photo")
+def post_photo():
     p, err = _coach()
     if err:
         return err
-    if not _s3_configured():
-        return jsonify(configured=False), 200
-    b = _body()
-    filename = (b.get("filename") or "").strip() or "photo"
-    content_type = (b.get("content_type") or "application/octet-stream").strip()
-    try:
-        import boto3  # guarded: optional dependency
-    except Exception:
-        log.debug("boto3 unavailable — photo presign falls back to unconfigured")
-        return jsonify(configured=False), 200
+    data = request.get_data(cache=False)
+    with session_scope() as s:
+        profile = repo.save_photo(s, club_id=p.club_id, user_id=p.user_id, data=data)
+    if profile is None:
+        return jsonify(error="BAD_PHOTO", message="Use a JPG, PNG or WebP picture under 3 MB."), 400
+    return jsonify(profile=profile), 200
 
-    bucket = os.getenv("S3_BUCKET")
-    region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
-    # Namespace the object per club + coach so uploads can't collide / leak across coaches.
-    safe_name = filename.replace("/", "_").replace("\\", "_")
-    key = f"coach-photos/{p.club_id}/{p.user_id}/{safe_name}"
-    try:
-        s3 = boto3.client("s3", region_name=region) if region else boto3.client("s3")
-        url = s3.generate_presigned_url(
-            "put_object",
-            Params={"Bucket": bucket, "Key": key, "ContentType": content_type},
-            ExpiresIn=900,
-        )
-    except Exception:
-        log.exception("photo presign failed")
-        return jsonify(configured=False), 200
 
-    public_base = os.getenv("S3_PUBLIC_BASE_URL")
-    if public_base:
-        public_url = f"{public_base.rstrip('/')}/{key}"
-    elif region and region != "us-east-1":
-        public_url = f"https://{bucket}.s3.{region}.amazonaws.com/{key}"
-    else:
-        public_url = f"https://{bucket}.s3.amazonaws.com/{key}"
-    return jsonify(configured=True, url=url, public_url=public_url, key=key), 200
+# ---------------------------------------------------------------------------
+# PUBLIC — what the marketing site shows about the coaches. No login, read-only; the repository
+# decides who is published and which fields may leave (never email or phone).
+# ---------------------------------------------------------------------------
+
+coach_public_bp = Blueprint("coach_public", __name__, url_prefix="/api/public")
+
+
+@coach_public_bp.get("/coaches")
+def public_coaches():
+    with session_scope() as s:
+        rows = repo.list_public_coaches(s, club_slug=request.args.get("club"))
+    return jsonify(coaches=rows), 200
+
+
+@coach_public_bp.get("/coaches/<uuid:profile_id>/photo")
+def public_coach_photo(profile_id):
+    with session_scope() as s:
+        photo = repo.get_photo(s, profile_id=str(profile_id))
+    if photo is None:
+        return jsonify(error="NOT_FOUND"), 404
+    return Response(photo[1], mimetype=photo[0], headers={
+        "Cache-Control": "public, max-age=31536000, immutable",   # the URL carries ?v= per upload
+        "X-Content-Type-Options": "nosniff"})
 
 
 # ---------------------------------------------------------------------------

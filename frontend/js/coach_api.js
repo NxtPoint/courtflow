@@ -23,6 +23,13 @@
     return s ? ("?" + s) : "";
   }
 
+  // A photo upload sends raw bytes, so it can't use apiJSON — surface the server's message the same way.
+  async function photoResult(res) {
+    var d = null; try { d = await res.json(); } catch (e) {}
+    if (!res.ok) throw new Error((d && (d.message || d.error)) || ("Upload failed (" + res.status + ")."));
+    return d;
+  }
+
   var CoachAPI = {
     // ---- onboarding ------------------------------------------------------
     // GET /api/coach/onboarding ->
@@ -223,12 +230,9 @@
     // (No client name in the row — see api.js bookings(); we render a best-effort title.)
 
     // ---- profile photo ---------------------------------------------------
-    // POST /api/coach/photo-presign  body: {filename,content_type}
-    //   -> {url,public_url}  (S3 PUT target + the public URL to store), or
-    //   -> {configured:false} when object storage isn't wired up (caller falls
-    //      back to a plain "photo URL" text field).
-    photoPresign: function (body) {
-      return A().apiJSON("/api/coach/photo-presign", { method: "POST", body: body });
+    // POST /api/coach/photo  body: the raw image bytes (already shrunk) -> {profile}
+    uploadPhoto: function (blob) {
+      return A().apiFetch("/api/coach/photo", { method: "POST", headers: { "Content-Type": blob.type }, body: blob }).then(photoResult);
     },
 
     // ---- classes (a coach manages only their OWN) -----------------------
@@ -371,22 +375,49 @@
   // ---------------------------------------------------------------------------
   // PROFILE — photo, name, headline, bio, specialties, languages, qualifications,
   // years of experience, bookable/visibility toggles, phone.
-  //   -> PATCH /coach/profile (+ POST /coach/photo-presign for the photo upload).
-  // data: the onboarding/profile `profile` object. opts.onSaved fires on success.
+  //   -> opts.api.save(body) + opts.api.uploadPhoto(blob); defaults to the coach's OWN routes. The
+  //      admin console passes adapters for the coach being edited — one form, never a second render.
+  // data: the onboarding/profile `profile` object. opts.onSaved fires on success. opts.title.
   // ---------------------------------------------------------------------------
+
+  // Shrink a picked picture in the browser (longest side 1200px, JPEG) so a 6 MB phone photo uploads
+  // in a second and the public page stays fast.
+  function shrinkPhoto(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        var ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);   // a transparent PNG would go black
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? resolve(b) : reject(new Error("Couldn't read that picture.")); }, "image/jpeg", 0.86);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Couldn't read that picture — try a JPG or PNG.")); };
+      img.src = url;
+    });
+  }
+
+  // "Is this on the public site?" in one line, from the server's own rule (coach.repositories.publish_status).
+  function publishText(pub) {
+    if (!pub) return "";
+    if (pub.live) return "Live on the public coaches page. Changes show there within a few minutes.";
+    if (!pub.active) return "Not on the public site — this coach is no longer active.";
+    if (pub.hidden) return "Not on the public site — “Show on the public coach directory” is off.";
+    return "Not on the public site yet — still needs a " + pub.missing.join(" and a ") + ". It publishes by itself once added.";
+  }
+
   function profile(host, data, opts) {
     init(); opts = opts || {};
     var p = data || {};
+    var api = opts.api || { save: window.CoachAPI.patchProfile, uploadPhoto: window.CoachAPI.uploadPhoto };
+    var pubLine = el("p", { class: "cf-muted", text: publishText(p.publish) });
 
     var photoUrl = p.photo_url || "";
     var previewWrap = el("div", { class: "cf-row", style: "align-items:center;gap:12px;flex-wrap:wrap" });
     var fileI = input({ type: "file", accept: "image/*", style: "max-width:260px" });
-    // URL fallback field — shown when presign reports {configured:false}, or as a
-    // manual override. Hidden by default; revealed lazily.
-    var urlI = input({ value: photoUrl, placeholder: "https://… photo URL", type: "url", style: "max-width:320px" });
-    var urlField = field("…or paste a photo URL", urlI);
-    urlField.style.display = photoUrl ? "" : "none";
-
     function drawPreview() {
       UI.clear(previewWrap);
       if (photoUrl) {
@@ -398,32 +429,21 @@
     }
     drawPreview();
 
-    // Photo file -> presign -> PUT to storage -> store public_url. If the backend
-    // reports {configured:false}, reveal the URL field and ask for a link instead.
+    // Pick a photo -> shrink it -> upload. It is saved on the spot, not on "Save".
     fileI.addEventListener("change", async function () {
       var file = fileI.files && fileI.files[0];
       if (!file) return;
+      fileI.disabled = true;
       try {
-        var pre = await window.CoachAPI.photoPresign({ filename: file.name, content_type: file.type || "application/octet-stream" });
-        if (!pre || pre.configured === false || !pre.url) {
-          urlField.style.display = "";
-          UI.toast("Photo uploads aren't configured — paste a photo URL instead.", "warn");
-          fileI.value = "";
-          return;
-        }
-        var put = await fetch(pre.url, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
-        if (!put.ok) throw new Error("Upload failed (" + put.status + ").");
-        photoUrl = pre.public_url || pre.url.split("?")[0];
-        urlI.value = photoUrl;
+        var saved = (await api.uploadPhoto(await shrinkPhoto(file))).profile;
+        photoUrl = saved.photo_url;
+        pubLine.textContent = publishText(saved.publish);
         drawPreview();
-        UI.toast("Photo uploaded.", "info");
+        UI.toast("Photo saved.", "info");
       } catch (e) {
-        urlField.style.display = "";
         UI.toast(UI.errMsg(e), "error");
-      }
+      } finally { fileI.disabled = false; fileI.value = ""; }
     });
-    // Manual URL edit keeps the preview in sync.
-    urlI.addEventListener("change", function () { photoUrl = urlI.value.trim(); drawPreview(); });
 
     var f = {
       first: input({ value: p.first_name || "", placeholder: "First name", style: "max-width:200px" }),
@@ -461,20 +481,22 @@
     // so setting it can never make a lesson unbookable.
     var prefCourt = el("select", { class: "cf-input" }, [
       el("option", { value: "", text: "No preference — any free court" })]);
+    var courtsLoaded = false;   // until then the select reads "" — saving that would CLEAR the preference
     window.API.resources().then(function (r) {
       ((r && r.resources) || []).filter(function (x) { return x.kind === "court" && x.is_active !== false; })
         .forEach(function (c) { prefCourt.appendChild(el("option", { value: c.id, text: c.name })); });
       if (p.preferred_court_resource_id) prefCourt.value = String(p.preferred_court_resource_id);
+      courtsLoaded = true;
     }, function () { /* courts unavailable → "no preference" still saves fine */ });
 
     var card = el("div", { class: "cf-card" }, [
-      el("h2", { text: "Your coaching profile" }),
+      el("h2", { text: opts.title || "Your coaching profile" }),
+      pubLine,
       field("Profile photo", el("div", {}, [previewWrap, el("div", { class: "cf-row", style: "margin-top:8px" }, [fileI])])),
-      urlField,
       el("div", { class: "cf-grid cf-grid-2" }, [field("First name", f.first), field("Surname", f.surname)]),
       field("Display name", f.display),
-      field("Headline", f.headline),
-      field("Bio", f.bio),
+      field("Headline", f.headline, "Shown under your name on the public site."),
+      field("Bio", f.bio, "Shown word for word on the public coaches page. Leave a blank line between paragraphs; start a line with “- ” for a bullet."),
       field("Specialties", spec.el),
       field("Languages", langs.el),
       field("Qualifications", quals.el),
@@ -483,42 +505,45 @@
       field("Preferred court", prefCourt,
             "Your lessons are held on this court whenever it's free — otherwise the next free one."),
       el("div", { class: "cf-grid cf-grid-2", style: "margin-top:4px" }, [bookable.el, visible.el]),
-      el("div", { style: "margin-top:10px" }, [review.el]),
     ]);
     var btn = el("button", { class: "cf-btn cf-btn-primary", text: opts.saveLabel || "Save" });
-    card.appendChild(actionRow((opts.before || []).concat([btn])));
+    // opts.noButton: the host screen has its own Save and calls the returned save() instead.
+    if (!opts.noButton) card.appendChild(actionRow((opts.before || []).concat([btn])));
 
-    btn.addEventListener("click", async function () {
+    // Resolves true when saved, false when it wasn't (the toast already said why).
+    async function save() {
       var display = f.display.value.trim()
         || (f.first.value.trim() + " " + f.surname.value.trim()).trim();
-      if (!display) { UI.toast("A display name is required.", "warn"); return; }
+      if (!display) { UI.toast("A display name is required.", "warn"); return false; }
       btn.disabled = true; btn.textContent = "Saving…";
       try {
-        await window.CoachAPI.patchProfile({
+        var saved = await api.save(Object.assign({
           display_name: display,
           headline: f.headline.value.trim(),
           bio: f.bio.value.trim(),
-          photo_url: (photoUrl || urlI.value.trim()) || null,
           specialties: spec.value(),
           languages: langs.value(),
           qualifications: quals.value(),
           years_experience: num(f.years.value),
           is_bookable: bookable.checked(),
           public_visibility: visible.checked(),
-          // Always sent (even empty) so a coach can clear the preference — the repo treats a
-          // present-but-empty value as "no preference" rather than "leave unchanged".
-          preferred_court_resource_id: prefCourt.value || null,
           phone: f.phone.value.trim(),
           first_name: f.first.value.trim(),
           surname: f.surname.value.trim(),
-        });
+          // Sent even when empty so a coach can clear the preference (present-but-empty = "no preference").
+        }, courtsLoaded ? { preferred_court_resource_id: prefCourt.value || null } : {}));
+        pubLine.textContent = publishText(saved && saved.profile && saved.profile.publish);
         UI.toast("Profile saved.", "info");
         if (typeof opts.onSaved === "function") opts.onSaved();
+        return true;
       } catch (e) {
         UI.toast(UI.errMsg(e), "error");
+        return false;
       } finally { btn.disabled = false; btn.textContent = opts.saveLabel || "Save"; }
-    });
+    }
+    btn.addEventListener("click", save);
     UI.clear(host); host.appendChild(card);
+    return { save: save };
   }
 
   // ---------------------------------------------------------------------------

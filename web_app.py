@@ -34,6 +34,7 @@ import json
 import base64
 import logging
 import re
+from urllib.parse import quote
 from flask import Flask, send_file, jsonify, request, Response, abort, redirect
 
 log = logging.getLogger("courtflow.web")
@@ -532,6 +533,15 @@ def account_area():
 def plan_page():
     # Consolidated client purchasing surface (membership / packs / pay-as-you-go).
     return _app_shell("plans.html")
+
+
+@app.get("/coach-photo/<uuid:profile_id>")
+def coach_photo(profile_id):
+    """A coach's uploaded photo. The bytes live behind the API; profiles store this host-neutral path
+    so a change of API host never breaks a stored photo."""
+    if not API_BASE:
+        abort(404)
+    return redirect(f"{API_BASE}/api/public/coaches/{profile_id}/photo?v={quote(request.args.get('v', ''))}")
 
 
 @app.get("/coach")

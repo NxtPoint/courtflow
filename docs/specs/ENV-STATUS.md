@@ -12,7 +12,6 @@
 >   `https://clerk.nextpointtennis.com/v1/oauth_callback`) so "Continue with Google" works in production.
 > - **Klaviyo (marketing email) is LIVE** — `KLAVIYO_API_KEY` set 2026-08; ~500 subscribers, flows +
 >   campaigns sending (538 emails went out in the Spring Day sequence, 25-29 Aug 2026).
->   Still dark (key not entered): **S3** (coach photo uploads).
 
 **What this is:** the single source of truth for environment variables. `render.yaml` does **not**
 auto-push to Render — you type env into the Render dashboard manually — so this sheet (derived from a
@@ -21,7 +20,7 @@ full `os.getenv` scan of the code) is the list to work from.
 **Live-audit (2026-06-21):** all code is deployed on both services — every API route answers `401`
 (exists, auth-gated), every public page `200`. Nothing is "stuck in yaml". As of 2026-07,
 **transactional SES email is LIVE** (interim, via the Ten-Fifty5 AWS account), and as of 2026-08
-**Klaviyo marketing email is LIVE too**. The only thing still dark is **S3** (coach photo uploads).
+**Klaviyo marketing email is LIVE too**.
 
 Legend: 🟢 set & working · 🟡 optional, dark until you add the key · ⚪ has a safe default, usually skip.
 
@@ -40,7 +39,6 @@ Legend: 🟢 set & working · 🟡 optional, dark until you add the key · ⚪ h
   details** (incl. bank details) is filled, so issued invoices show EFT instructions.
 - 🟡 **One key away (add when you want them):**
   - **Klaviyo email** → `KLAVIYO_API_KEY` *(future — not started, per you)*
-  - **Coach photo uploads** → `S3_BUCKET` + `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`
   - **`.ics` email attachment** → optional; the SES key **now has `ses:SendRawEmail`** (via `AmazonSESFullAccess`),
     so it can be turned on the same way as the invoice PDF — set `EMAIL_ICS_ENABLED=1` (still `0` by default;
     add-to-calendar already works in-app).
@@ -175,7 +173,7 @@ Everything above is already set on the **dev/onrender** config. At cutover, chan
 | `GOOGLE_ADS_FEED_USER` | 🟢 | HTTP Basic user for `GET /feeds/google-ads/offline-conversions.csv` (Google Ads scheduled upload). Feed is **404/dark until BOTH set** | any string you invent |
 | `GOOGLE_ADS_FEED_PASS` | 🟢 | HTTP Basic pass for the offline-conversion feed (paired with the above). `sync:false` | long random string |
 | `GOOGLE_ADS_FEED_WINDOW_DAYS` | ⚪ | Rolling days of rows the feed serves (Google accepts clicks < 90d + de-dupes) | `90` |
-| `S3_BUCKET` | 🟡 | Coach photo uploads (S3 presign) | bucket name |
+| `S3_BUCKET` | ⚪ | Unused since 2026-12-30 — coach photos live in our own DB | — |
 | `AWS_ACCESS_KEY_ID` | 🟡 | AWS credential for S3 | access key id |
 | `AWS_SECRET_ACCESS_KEY` | 🟡 | AWS credential for S3 | secret key |
 | `AWS_REGION` | ⚪ | AWS region for S3 (defaults to `af-south-1`) | `af-south-1` |
@@ -262,7 +260,6 @@ EMAIL_ICS_ENABLED=0           # optional — key already has ses:SendRawEmail; f
 KLAVIYO_API_KEY=               # future: Klaviyo email
 GOOGLE_ADS_FEED_USER=          # HTTP Basic user for the Google Ads offline-conversion CSV feed (set)
 GOOGLE_ADS_FEED_PASS=          # HTTP Basic pass (feed 404/dark until BOTH set)
-S3_BUCKET=                     # coach photo uploads
 AWS_ACCESS_KEY_ID=             # S3
 AWS_SECRET_ACCESS_KEY=
 AWS_REGION=af-south-1

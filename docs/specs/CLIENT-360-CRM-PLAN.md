@@ -154,7 +154,7 @@ with a guaranteed name is a **dependent** (`iam.dependent.first_name NOT NULL` +
 | Address ×5 | `iam.user.address_*` | `me` patch only | No admin capture; not in 360 | Add to admin editor + surface in 360 | NP |
 | Emergency contact | `iam.user.emergency_contact_*` | `me` patch only | Not in 360 | Surface in 360 | NP |
 | UTR / hand / skill | `iam.player_profile.*` **and** `core.person.*` | `create_dependent` defaults only | **No live write path**; not in 360 | Add editor; surface; pick one home | NP |
-| Profile photo | `coach_profile.photo_url` / `core.person.profile_photo_url` | coach admin | No player photo; needs `S3_BUCKET` | Config (Tomo) + surface | NP |
+| Profile photo | `coach_profile.photo_url` / `core.person.profile_photo_url` | coach admin | No player photo (coach photos: `iam.coach_photo`) | Config (Tomo) + surface | NP |
 | **Preferences** | — (**no table exists**) | — | No preference model at all | New `iam.preference` (or `core.person` JSONB): preferred coach/court/times/surface/comms channel | SHARED |
 
 ### 4b. CRM signals (all in the dark `core.*` graph — invisible to 360 today)

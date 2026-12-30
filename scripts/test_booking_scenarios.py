@@ -6104,7 +6104,69 @@ def sc_a_second_club_gets_none_of_the_home_clubs_platform_settings(s, fx):
                 _os.environ[k] = v
 
 
+def sc_a_coach_publishes_himself_by_finishing_his_profile(s, fx):
+    print("\n# A coach appears on the public site from his own profile: photo + bio, nothing else to do")
+    # The public page was hand-written HTML, so a new coach never appeared and an edited bio changed
+    # nothing. Now the page reads the profile. What must hold: the photo + bio rule, the coach's own
+    # "hide me" switch, no private field ever leaving, and only the OWNER editing somebody else.
+    slug = s.execute(text("SELECT slug FROM club.club WHERE id = :c"), {"c": fx.club_id}).scalar()
+    s.execute(text("INSERT INTO iam.membership (club_id, user_id, role, member_status) "
+                   "VALUES (:c, :u, 'coach', 'active') ON CONFLICT DO NOTHING"),
+              {"c": fx.club_id, "u": fx.coach_uid})
+    boss = _mk_user(s, "boss-profile@scratch.test", "Boss")
+    s.execute(text("INSERT INTO iam.membership (club_id, user_id, role, member_status) "
+                   "VALUES (:c, :u, 'club_admin', 'active')"), {"c": fx.club_id, "u": boss})
+    boss_email, coach_email = (s.execute(text("SELECT email FROM iam.user WHERE id = :u"), {"u": u}).scalar()
+                               for u in (boss, fx.coach_uid))
+    admin_url = f"/api/admin/coaches/{fx.coach_uid}"
+
+    def public():
+        return _api(s, None, "GET", f"/api/public/coaches?club={slug}")[1].get("coaches")
+
+    def coach_patch(**body):
+        return _api(s, coach_email, "PATCH", "/api/coach/profile", json=body)[1].get("profile") or {}
+
+    check("an unfinished profile is not public", public() == [], public())
+    prof = coach_patch(bio="Line one.\n\n- a point")
+    check("a bio alone is not enough, and the coach is told what is missing",
+          public() == [] and prof.get("publish", {}).get("missing") == ["photo"], prof.get("publish"))
+
+    from coach import repositories as CR
+    check("a file that is not a picture is refused",
+          CR.save_photo(s, club_id=fx.club_id, user_id=fx.coach_uid, data=b"<script>alert(1)</script>") is None)
+    jpg = b"\xff\xd8\xff\xe0" + b"0" * 64
+    prof = CR.save_photo(s, club_id=fx.club_id, user_id=fx.coach_uid, data=jpg)
+    rows = public() or [{}]
+    check("adding the photo publishes him by itself, with exactly the bio he typed",
+          prof["publish"]["live"] and len(rows) == 1 and rows[0].get("bio") == "Line one.\n\n- a point", rows)
+    check("no email, phone or user id is published",
+          not {"email", "phone", "user_id", "id"} & set(rows[0]), sorted(rows[0]))
+    check("the photo is served from the path the profile stores",
+          CR.get_photo(s, profile_id=prof["photo_url"].split("/")[2].split("?")[0]) == ("image/jpeg", jpg))
+
+    st, r = _api(s, boss_email, "GET", admin_url + "/profile")
+    check("the owner sees what the coach typed", st == 200 and r["profile"]["bio"].startswith("Line one."), r)
+    st, _ = _api(s, boss_email, "PATCH", admin_url + "/profile", json={"bio": "Owner's words."})
+    check("...can overwrite it, and the public site shows the owner's version",
+          st == 200 and public()[0]["bio"] == "Owner's words." and public()[0]["photo_url"], public())
+    st, _ = _api(s, coach_email, "PATCH", admin_url + "/profile", json={"bio": "x"})
+    check("a coach cannot use the owner's route", st == 403, st)
+    stranger = _mk_user(s, "not-a-coach@scratch.test", "Member")
+    st, _ = _api(s, boss_email, "PATCH", f"/api/admin/coaches/{stranger}/profile", json={"bio": "x"})
+    check("the owner's route only reaches this club's coaches", st == 404, st)
+
+    coach_patch(public_visibility=False)
+    check("a coach who hides himself disappears", public() == [])
+    coach_patch(public_visibility=True, photo_url="javascript:alert(1)")
+    check("an unsafe photo address never reaches the public page", public() == [], public())
+    coach_patch(photo_url="https://x.example/me.jpg")
+    s.execute(text("UPDATE iam.membership SET member_status = 'lapsed' WHERE club_id = :c AND user_id = :u "
+                   "AND role = 'coach'"), {"c": fx.club_id, "u": fx.coach_uid})
+    check("a coach who has left is not advertised", public() == [])
+
+
 SCENARIOS = [
+    sc_a_coach_publishes_himself_by_finishing_his_profile,
     sc_a_second_club_gets_none_of_the_home_clubs_platform_settings,
     sc_the_public_api_quotes_moves_and_knows_the_member,
     sc_the_public_api_books_a_court_end_to_end,

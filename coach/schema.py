@@ -58,6 +58,19 @@ _DDL = [
     #    just stops matching and the fallback takes over.
     "ALTER TABLE iam.coach_profile ADD COLUMN IF NOT EXISTS "
     "preferred_court_resource_id uuid;",
+
+    # 6) the coach's PROFILE PHOTO, in our own database. Uploads used to need an S3 bucket that was
+    #    never configured, so no coach could ever upload one. The browser shrinks the picture first
+    #    (~100-200 KB), there is one row per coach, and it is served by GET /api/public/coaches/<id>/photo.
+    """
+    CREATE TABLE IF NOT EXISTS iam.coach_photo (
+        coach_profile_id uuid PRIMARY KEY REFERENCES iam.coach_profile(id) ON DELETE CASCADE,
+        club_id          uuid NOT NULL REFERENCES club.club(id) ON DELETE CASCADE,
+        content_type     text NOT NULL,
+        data             bytea NOT NULL,
+        updated_at       timestamptz NOT NULL DEFAULT now()
+    );
+    """,
 ]
 
 

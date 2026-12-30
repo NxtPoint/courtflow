@@ -260,7 +260,11 @@ explicit club-commission + a per-event log; `coach/repositories.coach_month_mone
 (`?category=&month=` — `earnings_clients`, coach-scoped) · **`GET financials/transactions`**
 (`?category=&user_id=&month=` — `earnings_transactions`, coach-scoped) · **`GET orders/<order_id>/record`**
 (the shared transaction record for a coach's own order — `diary.bookings.order_story` `scope='coach'`,
-read-only, guarded to what the coach earned) · `POST photo-presign` ·
+read-only, guarded to what the coach earned) · `POST photo` (raw image
+bytes → `iam.coach_photo`; the browser shrinks it first) ·
+**public, no login** (`coach_public_bp`): `GET /api/public/coaches?club=<slug>` + `GET /api/public/coaches/<id>/photo` (the web service redirects
+the stored `/coach-photo/<profile_id>` path here) ·
+**owner:** `GET/PATCH /api/admin/coaches/<user_id>/profile` + `POST /api/admin/coaches/<user_id>/photo` (the same row and form the coach uses) ·
 `GET classes*` (shared) · `POST coach-statement/...` (shared admin route, coach-gated for own).
 
 **Services `/api/services/*`** (`services/routes.py` — the ONE surface a service is edited through by BOTH
@@ -637,7 +641,7 @@ Live now: `DATABASE_URL`, `OPS_KEY`, Clerk `AUTH_*`, Yoco (`PAYMENTS_ENABLED=1`,
 `SES_REGION=eu-north-1`; **`EMAIL_ICS_ENABLED=0`** — the .ics attachment is off BY CHOICE, not blocked: the
 sending key carries `AmazonSESFullAccess` (`ses:*`, incl. `ses:SendRawEmail`), which is why the invoice-PDF
 attachment already sends. Flip the flag to turn .ics on). Dark until keyed: `KLAVIYO_API_KEY`
-(CRM/marketing — self-gates), `S3_BUCKET`+AWS keys (photo uploads), Google-tag/GSC vars
+(CRM/marketing — self-gates), Google-tag/GSC vars
 (`GA4_MEASUREMENT_ID`/`GOOGLE_ADS_*`/`GSC_*` — set at go-live cutover).
 **Note:** the old `*_ENABLED` toggles (`YOCO_/TRACKING_/CONSENT_/CRM_SYNC_`) plus the dead
 `BRIDGE_TENFIFTY5_*` trio (`_ADMIN_EMAIL`/`_CLIENT_KEY`/`_URL`) were dead config (never read) — dropped from
@@ -652,7 +656,7 @@ dashboard (`sync:false`).
   No DB, no env, ~1s. A JS file that doesn't parse is dead in the browser entirely.
 - Schema idempotency: `python -m db` **twice** → second run a no-op.
 - Integration: throwaway `postgres:16` + `python -m scripts.seed_nextpoint`; scenario harnesses
-  `python -m scripts.test_all` → **booking 863 / billing 819 / statement 67** (`test_booking_scenarios` /
+  `python -m scripts.test_all` → **booking 876 / billing 819 / statement 67** (`test_booking_scenarios` /
   `test_billing_scenarios` / **`test_statement_reconciliation`** — no double-count, pay-all-once, partial
   settle, void/write-off, arrears↔orders lockstep, plus coach/per-service two-tier pricing, class rate-card,
   on-behalf pack draw, cancel-fee/paid-resize & covered-reschedule guards, plus **`sc_wallet_adjust`** +
