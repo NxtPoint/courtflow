@@ -27,6 +27,15 @@ and the dated log in [README.md](README.md). This file is the forward-looking ba
 - [ ] *(Optional, owner's call)* split the mid-month "invoice outstanding balance" action per coach too;
   today only the month-end run splits.
 
+## ⭐ OPEN FROM 2026-12-30 (coach profiles publish themselves)
+
+- [ ] **Takalani re-enters a photo, bio and surname.** The profile form was broken, so nothing typed was
+  saved. This will be the first real photo uploaded on the live site: check that it shows on `/coaches`.
+- [ ] **Wonder Mbatha's bio is only "Reliable".** Improve it before a photo is added, because a photo
+  publishes it.
+- *(Tidy-up)* two unused functions name something that no longer exists and would crash if called:
+  `pricingHome` (`admin_api.js`) and `allSlices` (`admin_app.js`). No caller found; delete them.
+
 ## ⭐ OPEN FROM 2026-12-11 (coach charge fixes + squad packs)
 
 - **Before 1 Jan:** run `python -m scripts.audit_uninvoiced_charges` in the Render shell. On 12 Dec it
