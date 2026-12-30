@@ -427,6 +427,11 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .mk-coach-body h3 { font-family: var(--mk-disp); font-size: 1.35rem; font-weight: 560; letter-spacing: -.015em; margin: 2px 0 2px; }
 .mk-coach-role { font-family: var(--mk-disp); font-style: italic; color: var(--primary); font-size: .95rem; margin-bottom: 10px; }
 .mk-coach-body p { color: var(--muted); font-size: .92rem; line-height: 1.65; margin-bottom: 16px; }
+.mk-coach-bio { max-height: 11.6em; overflow: hidden; margin-bottom: 14px; font-size: .92rem; }
+.mk-coach-bio.open { max-height: none; }
+.mk-coach-bio p { font-size: inherit; margin: 0 0 10px; overflow-wrap: anywhere; }
+.mk-coach-bio ul { margin: 0 0 10px; padding-left: 18px; color: var(--muted); font-size: inherit; line-height: 1.65; }
+.mk-coach-more { align-self: flex-start; background: none; border: 0; padding: 0; margin: 0 0 16px; font: inherit; font-size: .88rem; font-weight: 700; color: var(--primary-d); cursor: pointer; text-decoration: underline; }
 .mk-coach-body .mk-btn { margin-top: auto; align-self: flex-start; padding: 12px 24px; font-size: .9rem; }
 
 /* ============ SUB-PAGE COMPONENTS (programs · pricing · contact · careers · 404) ============ */

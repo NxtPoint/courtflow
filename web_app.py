@@ -55,6 +55,7 @@ def _load_shared(modname, filename):
 
 _branding_mod = _load_shared("branding", "branding.py")
 _chrome_mod = _load_shared("chrome", "chrome.py")
+_coaches_mod = _load_shared("coaches_page", "coaches_page.py")
 Branding = _branding_mod.Branding
 resolve_branding = _branding_mod.resolve_branding
 is_marketing_host = _branding_mod.is_marketing_host
@@ -287,9 +288,10 @@ def _bust(html: str) -> str:
     return _ASSET_RE.sub(r'\1?v=' + ASSET_VERSION + '"', html)
 
 
-def _html(rel_path: str):
+def _html(rel_path: str, transform=None):
     """Serve an HTML file with branding/config injected. `rel_path` is relative to
-    FRONTEND_DIR. Non-HTML files are streamed as-is."""
+    FRONTEND_DIR. Non-HTML files are streamed as-is. `transform(html, branding)` lets a page draw live
+    data in; if it fails the page is served as written."""
     path = os.path.join(FRONTEND_DIR, rel_path)
     if not os.path.isfile(path):
         abort(404)
@@ -299,6 +301,11 @@ def _html(rel_path: str):
         with open(path, "r", encoding="utf-8") as f:
             html = f.read()
         b = _branding()
+        if transform:
+            try:
+                html = transform(html, b)
+            except Exception:
+                log.exception("live content failed for %s — serving the page as written", rel_path)
         html = apply_chrome(html, b)   # shared nav/footer markers (marketing pages)
         html = _inject_head(html, b)
         html = _bust(html)             # per-deploy cache-bust on local js/css refs
@@ -357,7 +364,9 @@ def index():
 # pages 301 to their live equivalent to preserve SEO (docs/07).
 @app.get("/coaches")
 def coaches():
-    return _marketing("coaches.html")
+    # Each coach's own profile, drawn into the page (frontend/_shared/coaches_page.py).
+    return _html(os.path.join("marketing", "coaches.html"),
+                 lambda html, b: _coaches_mod.render(html, _coaches_mod.published(API_BASE, b.slug)))
 
 
 @app.get("/programs")

@@ -250,6 +250,11 @@ render code.** Full contract: `docs/specs/FRONTEND-STANDARDISATION.md`.
   = the admin diary (Day view = resource-timeline grid, config via `cfg.grid`) · `Widgets.Setup` +
   `Widgets.ServiceList`. Common helpers promoted to `window.UI` (`card/backBar/kv/modal/statusChip/…`);
   `crm_ui.js` = `CRMUI.*`. Also reuse `booking.js`, `service_editor.js`, `class_ui.js`.
+- **The public `/coaches` page IS the coaches' profiles** (`frontend/_shared/coaches_page.py` draws
+  `GET /api/public/coaches` in server-side, 60s cache). Never type a coach into `coaches.html` — a photo
+  + a bio publishes them by itself; the HTML between the markers is only the fallback when the API is down.
+  Neville (not a platform user) stays hand-written. The owner edits any coach's profile at Setup → Coaches,
+  through the SAME form (`CoachUI.profile`). `sc_a_coach_publishes_himself_by_finishing_his_profile`
 - **Asset/nav links are ABSOLUTE** (`/app.css`, `/js/…`) so pages work at sub-paths.
 - **Two-stylesheet marketing model (respect it):** `frontend/_shared/theme.css` = the cross-lane design-system
   contract (portal + login) — **never add marketing styling there.** All public-site CSS lives in
@@ -761,6 +766,9 @@ money decision quietly defaulted instead of being made.*
 - A JS FILE THAT DOESN'T PARSE IS DEAD IN ITS ENTIRETY, AND PRESENTS AS A BROKEN LOGIN (2026-08-09) —
   guarded by `python -m scripts.check_frontend_js`. A page that loads and then makes ZERO API calls is
   a dead script, not an auth problem.
+- A JS FILE CAN PARSE AND STILL DIE ON A DELETED VARIABLE (2026-12-30) — removing the "review bookings"
+  toggle left one `review.el` behind, and no coach could open their profile for five months. The parse
+  gate cannot see it: after deleting a variable, grep the file for its name.
 
 ## Still needs Tomo (config, not code)
 - **SES** transactional email is **LIVE** (interim — rides the Ten-Fifty5 AWS account, `eu-north-1`). The

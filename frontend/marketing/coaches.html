@@ -79,6 +79,7 @@
         <span class="mk-bio-role">Head Coach</span>
       </div>
       <div class="mk-reveal-l">
+        <!--coach:Ross Nemeth-->
         <h2>Ross Nemeth</h2>
         <div class="mk-bio-cred">30+ years developing champions</div>
         <h3>Coaching career highlights</h3>
@@ -91,14 +92,16 @@
         <p class="mk-bio-phil">Develops well-rounded players — stroke mechanics and footwork, game strategy and match analysis, strength and agility, and mental toughness — to prepare athletes for success on and off the court.</p>
         <div class="mk-bio-meta"><span>Coaching since <b>1993</b></span><span>Languages <b>English</b></span><span><b>Johannesburg, South Africa</b></span></div>
         <a class="mk-btn mk-btn--green mk-mag" href="/login#/sign-up">Book with Ross <span class="mk-arr" aria-hidden="true">→</span></a>
+        <!--/coach-->
       </div>
     </article>
 
   </div>
 </section>
 
-<!-- ================= THE REST OF THE TEAM (carousel — one card per coach,
-     add a coach = add one <article class="cf-slide mk-coach-card">) ======= -->
+<!-- ================= THE REST OF THE TEAM (carousel) — DRAWN FROM EACH COACH'S OWN PROFILE
+     by frontend/_shared/coaches_page.py. Do not add a coach here: a photo + a bio in the app
+     publishes them. What sits between the markers is only the fallback for a dead API. ======= -->
 <section class="mk-sec" style="padding-top:0" aria-labelledby="team-h">
   <div class="cf-wrap">
     <div class="mk-head mk-reveal">
@@ -108,6 +111,7 @@
     </div>
     <div class="cf-carousel mk-reveal">
       <div class="cf-track" id="coachTrack">
+        <!--coaches:team-->
         <article class="cf-slide mk-coach-card">
           <div class="mk-coach-photo"><img loading="lazy" decoding="async" src="/img/coach-allon.webp" width="820" height="820" alt="Coach Allon Rock"></div>
           <div class="mk-coach-body">
@@ -126,6 +130,7 @@
             <a class="mk-btn mk-btn--green mk-mag" href="/login#/sign-up">Book with Colbert</a>
           </div>
         </article>
+        <!--keep-until-live:Terkaa Nambe-->
         <article class="cf-slide mk-coach-card">
           <div class="mk-coach-photo"><img loading="lazy" decoding="async" src="/img/coach-terka.webp" width="820" height="820" alt="Coach Terka Nambe"></div>
           <div class="mk-coach-body">
@@ -135,6 +140,8 @@
             <a class="mk-btn mk-btn--green mk-mag" href="/login#/sign-up">Book with Terka</a>
           </div>
         </article>
+        <!--/keep-->
+        <!--/coaches:team-->
       </div>
       <div class="cf-carousel-btns">
         <button class="cf-cbtn" aria-label="Previous coaches" data-dir="-1">&#8249;</button>
@@ -197,6 +204,16 @@ if (!reduced && window.matchMedia("(pointer: fine)").matches){
     btn.addEventListener("pointerleave", function(){ btn.style.transform = ""; });
   });
 }
+
+/* ---------- long bios: show the first lines, "Read more" opens the rest ---------- */
+document.querySelectorAll(".mk-coach-card").forEach(function(card){
+  var bio = card.querySelector(".mk-coach-bio"), btn = card.querySelector(".mk-coach-more");
+  if (!bio || !btn || bio.scrollHeight - bio.clientHeight < 6) return;
+  btn.hidden = false;
+  btn.addEventListener("click", function(){
+    btn.textContent = bio.classList.toggle("open") ? "Show less" : "Read more";
+  });
+});
 
 /* ---------- carousel: scroll by one card; hide controls when nothing
    overflows and disable an arrow at each end ---------- */
